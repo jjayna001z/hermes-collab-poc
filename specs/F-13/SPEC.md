@@ -93,7 +93,7 @@ terminal:
 | `deploy/docker-compose.yml` | แก้ | เพิ่ม `sandbox-<tenant>` · seed copy private key · ลบการ mount credential |
 | `.env.example` | แก้ | ลบ `CLAUDE_CREDENTIALS_PATH` เพิ่ม `ANTHROPIC_TOKEN=change-me` |
 | `deploy/scripts/smoke_test.py` | แก้ | เพิ่มข้อ 6 ถึง 8 · ข้อ 4 ต้องได้ `pong` จริง |
-| `tests/test_compose.py` | แก้ | ตรวจว่า sandbox ไม่เห็นไฟล์ลับ · ไม่มีการ mount credential · init copy token |
+| `tests/test_compose.py` | แก้ | ตรวจว่า sandbox ไม่เห็นไฟล์ลับ · ไม่มีการ mount credential · init copy token · `config.yaml` ไม่มี key ซ้ำ |
 | `specs/TECH.md` | แก้ | เพิ่ม AD-5 และ AD-6 |
 | `deploy/README.md` | แก้ | อธิบาย sandbox, setup-token และวิธีอัปเดตห้องที่มีอยู่แล้ว |
 

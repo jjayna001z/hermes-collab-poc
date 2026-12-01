@@ -24,6 +24,3 @@ terminal:
   ssh_port: 22
   ssh_key: "/opt/data/ssh/id_ed25519"
   cwd: "/home/agent"
-
-approvals:
-    mode: manual
