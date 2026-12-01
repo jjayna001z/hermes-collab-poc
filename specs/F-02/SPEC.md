@@ -60,9 +60,13 @@ credential ของ Claude Code บนเครื่องหลัก mount �
 
 ## 5. ความเสี่ยงและสิ่งที่ต้องลองก่อน
 
-- **path ของ credential ใน container ยังไม่ยืนยัน** เอกสาร Docker ของ Hermes ไม่ได้บอกว่า Hermes หา credential ของ Claude Code จากที่ไหนใน container
-  ตัวเลือกแรกคือ `/opt/data/home/.claude/.credentials.json` (HOME ของ tool subprocess) ต้องลองกับห้อง dev ก่อน
-  ถ้าไม่เจอ ให้ใช้ทางสำรอง `ANTHROPIC_TOKEN` และบันทึกผลกลับใน spec นี้
+- ~~path ของ credential ใน container ยังไม่ยืนยัน~~ **ยืนยันแล้ว (2026-12-01):** mount credential ของ Claude Code ไว้ที่
+  `/opt/data/home/.claude/.credentials.json` แบบอ่านอย่างเดียว แล้วทั้ง 3 ห้องแชตกับ Claude ได้ (`smoke_test.py` ผ่าน 12/12 บน Windows + Docker Desktop)
+  ไม่ต้องใช้ทางสำรอง `ANTHROPIC_TOKEN`
+- **SQLite บน bind mount ของ Docker Desktop:** Hermes เตือนและเปลี่ยนเป็น `journal_mode=DELETE` เอง ข้อมูลไม่เสียแต่ช้ากว่า
+  แก้ได้โดยย้าย `/opt/data` ไปเป็น named volume (ทำเป็น issue แยก)
+- **agent อ่านไฟล์ใน container ได้ทั้งหมด** รวมถึง `.env` และ credential ที่ mount เข้ามา (terminal backend เป็น `local` ภายใน container)
+  ต้องจำกัดใน F-06 และตรวจใน F-10
 - **การต่ออายุ login พร้อมกันหลาย container** อาจทำให้หลุด login ถ้าเจอ ให้ login ใหม่บนเครื่องหลักแล้ว restart container
 - **ทุกห้องใช้บัญชี Claude เดียวกัน** ใช้ได้ช่วงพัฒนาคนเดียวเท่านั้น
 
