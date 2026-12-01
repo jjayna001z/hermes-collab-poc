@@ -1,4 +1,4 @@
-# Hermes Collaboration PoC — Hermes 3 ห้อง (F-02)
+# Hermes Collaboration PoC — Hermes 3 ห้อง (F-02, F-12)
 #
 # รันจาก root ของ repo:
 #   python deploy/scripts/init_tenants.py
@@ -11,6 +11,7 @@
 
 name: hermes-collab
 
+# ค่าที่ทุกห้อง Hermes ใช้เหมือนกัน
 x-hermes: &hermes
   image: nousresearch/hermes-agent:${HERMES_IMAGE_TAG:-stable}
   command: gateway run
@@ -20,36 +21,85 @@ x-hermes: &hermes
     API_SERVER_HOST: "0.0.0.0"
     API_SERVER_PORT: "8642"
 
+# seed: copy config.yaml, .env, TENANT จากเครื่องเข้า volume ของห้อง แล้วจบ (F-12)
+x-seed: &seed
+  image: busybox:${BUSYBOX_IMAGE_TAG:-1.36}
+  restart: "no"
+  network_mode: none
+  command:
+    - sh
+    - -c
+    - |
+      set -e
+      cp /seed/config.yaml /seed/.env /seed/TENANT /data/
+      chown 10000:10000 /data /data/config.yaml /data/.env /data/TENANT
+      chmod 755 /data
+      chmod 600 /data/.env
+      chmod 644 /data/config.yaml /data/TENANT
+
 services:
+  # ---------- ห้อง dev ----------
+  seed-dev:
+    <<: *seed
+    container_name: seed-dev
+    volumes:
+      - ./data/dev:/seed:ro
+      - hermes-dev-data:/data
+
   hermes-dev:
     <<: *hermes
     container_name: hermes-dev
+    depends_on:
+      seed-dev:
+        condition: service_completed_successfully
     ports:
       - "127.0.0.1:8642:8642"
     volumes:
-      - ./data/dev:/opt/data
+      - hermes-dev-data:/opt/data
       - ${CLAUDE_CREDENTIALS_PATH:?set CLAUDE_CREDENTIALS_PATH in .env}:/opt/data/home/.claude/.credentials.json:ro
     networks:
       - net-dev
 
+  # ---------- ห้อง admin ----------
+  seed-admin:
+    <<: *seed
+    container_name: seed-admin
+    volumes:
+      - ./data/admin:/seed:ro
+      - hermes-admin-data:/data
+
   hermes-admin:
     <<: *hermes
     container_name: hermes-admin
+    depends_on:
+      seed-admin:
+        condition: service_completed_successfully
     ports:
       - "127.0.0.1:8643:8642"
     volumes:
-      - ./data/admin:/opt/data
+      - hermes-admin-data:/opt/data
       - ${CLAUDE_CREDENTIALS_PATH:?set CLAUDE_CREDENTIALS_PATH in .env}:/opt/data/home/.claude/.credentials.json:ro
     networks:
       - net-admin
 
+  # ---------- ห้อง owner ----------
+  seed-owner:
+    <<: *seed
+    container_name: seed-owner
+    volumes:
+      - ./data/owner:/seed:ro
+      - hermes-owner-data:/data
+
   hermes-owner:
     <<: *hermes
     container_name: hermes-owner
+    depends_on:
+      seed-owner:
+        condition: service_completed_successfully
     ports:
       - "127.0.0.1:8644:8642"
     volumes:
-      - ./data/owner:/opt/data
+      - hermes-owner-data:/opt/data
       - ${CLAUDE_CREDENTIALS_PATH:?set CLAUDE_CREDENTIALS_PATH in .env}:/opt/data/home/.claude/.credentials.json:ro
     networks:
       - net-owner
@@ -76,4 +126,7 @@ networks:
   net-owner: {}
 
 volumes:
+  hermes-dev-data: {}
+  hermes-admin-data: {}
+  hermes-owner-data: {}
   ollama-models: {}

@@ -36,13 +36,26 @@ def test_each_tenant_has_its_own_network(compose):
         assert hermes(compose, t)["networks"] == [f"net-{t}"]
 
 
-def test_each_tenant_has_its_own_data_folder(compose):
-    mounts = {}
+def test_each_tenant_has_its_own_named_volume(compose):
     for t in TENANTS:
         data = [v for v in hermes(compose, t)["volumes"] if v.endswith(":/opt/data")]
-        assert data == [f"./data/{t}:/opt/data"]
-        mounts[t] = data[0]
-    assert len(set(mounts.values())) == len(TENANTS)
+        assert data == [f"hermes-{t}-data:/opt/data"]
+        assert f"hermes-{t}-data" in compose["volumes"]
+
+
+def test_seed_copies_tenant_files_into_its_own_volume(compose):
+    for t in TENANTS:
+        seed = compose["services"][f"seed-{t}"]
+        assert seed["volumes"] == [f"./data/{t}:/seed:ro", f"hermes-{t}-data:/data"]
+        assert seed["network_mode"] == "none"
+        script = seed["command"][-1]
+        assert "chown 10000:10000" in script and "chmod 600 /data/.env" in script
+
+
+def test_hermes_waits_for_its_seed(compose):
+    for t in TENANTS:
+        dep = hermes(compose, t)["depends_on"]
+        assert dep == {f"seed-{t}": {"condition": "service_completed_successfully"}}
 
 
 def test_ports_bound_to_localhost_only(compose):
