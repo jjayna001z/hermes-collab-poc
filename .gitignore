@@ -1,0 +1,38 @@
+# --- Secrets: never commit ---
+.env
+.env.*
+!.env.example
+deploy/hermes/*/.env
+*.pem
+*.key
+.credentials.json
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+
+# --- Node ---
+node_modules/
+.next/
+out/
+dist/
+
+# --- Local data ---
+deploy/data/
+*.db
+*.sqlite
+
+# --- OS / editor ---
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# --- Local helper scripts ---
+create-poc-issues.sh
