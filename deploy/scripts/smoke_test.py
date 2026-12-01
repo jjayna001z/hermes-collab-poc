@@ -10,9 +10,11 @@ Exit code 0 = every check passed. Keys are read from deploy/data/<tenant>/.env a
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -36,8 +38,20 @@ def request(port: int, path: str, key: str | None = None, body: dict | None = No
             return resp.status, resp.read().decode("utf-8", "replace")
     except urllib.error.HTTPError as err:
         return err.code, err.read().decode("utf-8", "replace")
-    except (urllib.error.URLError, TimeoutError) as err:
-        return None, str(err)
+    except (urllib.error.URLError, http.client.HTTPException, OSError) as err:
+        return None, f"{type(err).__name__}: {err}"
+
+
+def wait_for_health(port: int, timeout: float) -> tuple[int | None, str]:
+    """Poll /health until it answers 200 or the timeout runs out."""
+    deadline = time.monotonic() + timeout
+    status, detail = None, ""
+    while time.monotonic() < deadline:
+        status, detail = request(port, "/health")
+        if status == 200:
+            break
+        time.sleep(2)
+    return status, detail
 
 
 def docker_exec(container: str, *cmd: str) -> subprocess.CompletedProcess:
@@ -49,6 +63,9 @@ def docker_exec(container: str, *cmd: str) -> subprocess.CompletedProcess:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--no-chat", action="store_true", help="skip the Claude chat check")
+    parser.add_argument(
+        "--wait", type=float, default=90, help="seconds to wait for /health (default 90)"
+    )
     args = parser.parse_args()
 
     keys = {
@@ -57,10 +74,11 @@ def main() -> int:
     }
     results: list[tuple[str, bool, str]] = []
 
-    # 1. health
+    # 1. health (containers may need a moment after `up -d`)
     for t in TENANTS:
-        status, _ = request(PORTS[t], "/health")
-        results.append((f"1. /health {t}", status == 200, f"status={status}"))
+        status, detail = wait_for_health(PORTS[t], args.wait)
+        note = f"status={status}" if status else detail[:80]
+        results.append((f"1. /health {t}", status == 200, note))
 
     # 2. wrong key is rejected
     status, _ = request(PORTS["dev"], "/v1/models", key=keys["admin"])
@@ -74,11 +92,16 @@ def main() -> int:
         seen = proc.stdout.strip()
         results.append((f"3. hermes-{t} sees only its own data", seen == t, f"TENANT={seen!r}"))
     probe = (
-        "import urllib.request; "
-        "urllib.request.urlopen('http://hermes-admin:8642/health', timeout=5)"
+        "import urllib.request\n"
+        "try:\n"
+        "    urllib.request.urlopen('http://hermes-admin:8642/health', timeout=5)\n"
+        "    print('REACHED')\n"
+        "except Exception:\n"
+        "    print('BLOCKED')\n"
     )
     proc = docker_exec("hermes-dev", "python3", "-c", probe)
-    results.append(("3. hermes-dev cannot reach hermes-admin", proc.returncode != 0, "network"))
+    verdict = proc.stdout.strip() or f"docker exec failed (exit {proc.returncode})"
+    results.append(("3. hermes-dev cannot reach hermes-admin", verdict == "BLOCKED", verdict[:80]))
 
     # 4. chat with Claude
     if not args.no_chat:
