@@ -3,14 +3,27 @@
 # แก้ค่าจริงที่ deploy/data/dev/config.yaml แล้ว restart container
 
 model:
-  # ช่วงพัฒนา: Claude ผ่าน credential ของ Claude Code ที่ mount เข้ามา
+  # ช่วงพัฒนา: Claude subscription ผ่าน ANTHROPIC_TOKEN (claude setup-token) ใน .env ของห้อง
   provider: "anthropic"
   # รุ่นที่เอกสาร Hermes ยกตัวอย่างไว้ เปลี่ยนเป็นรุ่นอื่นได้ เช่น claude-sonnet-5-5 หรือ claude-haiku-5-5
   default: "claude-sonnet-4-6"
-
+  
   # สลับไปใช้ Qwen3 8B (ต้องเปิด --profile qwen และ ollama pull qwen3:8b ก่อน):
   # provider: "ollama"
   # base_url: "http://ollama:11434/v1"
   # default: "qwen3:8b"
   # context_length: 65536
   # ollama_num_ctx: 65536
+
+# F-13: คำสั่ง terminal, การอ่าน/เขียนไฟล์ และ execute_code ไปรันที่ sandbox ของห้องนี้
+# sandbox ไม่มี /opt/data และไม่มี credential ของ Claude agent จึงอ่านไฟล์ลับไม่ได้
+terminal:
+  backend: "ssh"
+  ssh_host: "sandbox-dev"
+  ssh_user: "agent"
+  ssh_port: 22
+  ssh_key: "/opt/data/ssh/id_ed25519"
+  cwd: "/home/agent"
+
+approvals:
+    mode: manual

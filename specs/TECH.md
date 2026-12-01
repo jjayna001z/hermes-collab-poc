@@ -14,6 +14,7 @@ Backend API (FastAPI) ── ตรวจ membership แล้วเลือก
     ▼
 Hermes container ต่อห้อง (dev / admin / owner)
     │  network และ volume แยกกัน
+    ├──▶ Sandbox ของห้อง (SSH) ── ที่ที่ agent รันคำสั่ง ไม่มี secret
     ├──▶ ผู้ให้บริการโมเดล (Claude ตอนพัฒนา, Qwen3 8B ภายหลัง)
     └──▶ Board MCP server ── token ผูกกับห้องเดียว
                 │
@@ -35,6 +36,7 @@ Hermes container ต่อห้อง (dev / admin / owner)
 | Backend API | auth, membership, proxy ไป Hermes, บอร์ด, admin | `apps/api/` |
 | Board MCP server | tool สำหรับ agent ส่งงานข้ามห้อง | `services/board-mcp/` |
 | Hermes (ต่อห้อง) | agent ประจำห้อง เปิด API server (dev `127.0.0.1:8642`, admin `:8643`, owner `:8644`) | template: `deploy/hermes/<tenant>/` · ของจริง: `deploy/data/<tenant>/` (ไม่ขึ้น Git) |
+| Sandbox (ต่อห้อง) | ที่ที่ agent รันคำสั่ง อ่านเขียนไฟล์ และรันโค้ด ไม่มี secret ของ Hermes (AD-5) | `deploy/sandbox/` |
 | PostgreSQL | ข้อมูลของแอป | `deploy/docker-compose.yml` |
 
 ## 3. Data model
@@ -87,7 +89,7 @@ Hermes container ต่อห้อง (dev / admin / owner)
 | Board MCP server | Python MCP SDK |
 | Database | PostgreSQL |
 | Agent runtime | Hermes Agent 1 container ต่อ tenant |
-| โมเดล | ช่วงพัฒนา: Claude ผ่านการเชื่อมบัญชี Claude ที่มีอยู่ (mount credential ของ Claude Code เข้า container) · ภายหลัง: Qwen3 8B ผ่าน Ollama (context อย่างน้อย 64K) โดยแก้แค่ config |
+| โมเดล | ช่วงพัฒนา: Claude subscription ผ่าน setup-token (`ANTHROPIC_TOKEN` ใน `.env` ของห้อง, AD-6) · ภายหลัง: Qwen3 8B ผ่าน Ollama (context อย่างน้อย 64K) โดยแก้แค่ config |
 | Deploy | Docker Compose บนเครื่องเดียว |
 | Repo + CI | GitHub + GitHub Actions (job: `lint`, `test`, `secret-scan`) |
 
@@ -97,6 +99,7 @@ Hermes container ต่อห้อง (dev / admin / owner)
 - `hermes_key` และ `mcp_token` เก็บแบบเข้ารหัสหรือ hash เท่านั้น
 - รหัสผ่านเก็บเป็น hash (bcrypt หรือ argon2)
 - action ที่ต้องให้คนอนุมัติ: `create_task`, การส่งอะไรออกนอกระบบ, การแก้ข้อมูลของห้องอื่น
+- agent รันคำสั่งได้เฉพาะใน sandbox ของห้องตัวเอง (AD-5) ห้าม mount volume ของ Hermes, credential หรือ SSH private key เข้า sandbox
 - ทุก PR ต้องผ่าน `lint`, `test`, `secret-scan` และคนรีวิวก่อน merge (branch `main` ถูกล็อกด้วย ruleset)
 
 ## 8. การตัดสินใจที่ทำไว้แล้ว
@@ -107,3 +110,5 @@ Hermes container ต่อห้อง (dev / admin / owner)
 | AD-2 | บอร์ดกลางเป็นของแอปเอง ไม่ใช้ Hermes Kanban ใน PoC | คุมสิทธิ์ข้ามห้องได้ชัดกว่า และไม่ต้องพึ่งการแชร์ไฟล์ระหว่าง container |
 | AD-3 | ปรับแต่ง Hermes ผ่าน config, MCP และ skill เท่านั้น ไม่แก้ core | อัปเดตตาม upstream ได้ง่าย |
 | AD-4 | เลือกโมเดลผ่าน config ต่อห้อง | สลับระหว่าง Claude กับ Qwen ได้โดยไม่แก้โค้ด |
+| AD-5 | terminal backend เป็น `ssh` ไปที่ sandbox ของห้อง ไม่ใช้ `local` หรือ `docker` | `local` ให้ agent อ่าน `.env` และ credential ได้ ส่วน `docker` ต้อง mount `docker.sock` และข้ามการขออนุมัติคำสั่งเสี่ยง (F-13) |
+| AD-6 | เชื่อม Claude ด้วย setup-token ใน `.env` ของห้อง ไม่ mount `.credentials.json` ของ Claude Code | Hermes หาไฟล์ไม่เจอเพราะ `HOME` ใน container ต่างกัน และถ้าเจอ จะต่ออายุ refresh token ที่ใช้ได้ครั้งเดียวแต่เขียนกลับไม่ได้ จน Claude Code บนเครื่องหลุด login (F-13) |

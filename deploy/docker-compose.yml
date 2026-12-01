@@ -1,8 +1,8 @@
-# Hermes Collaboration PoC — Hermes 3 ห้อง (F-02, F-12)
+# Hermes Collaboration PoC — Hermes 3 ห้อง (F-02, F-12, F-13)
 #
 # รันจาก root ของ repo:
 #   python deploy/scripts/init_tenants.py
-#   docker compose --env-file .env -f deploy/docker-compose.yml up -d
+#   docker compose --env-file .env -f deploy/docker-compose.yml up -d --build
 #
 # Qwen ผ่าน Ollama (ทางเลือก):
 #   docker compose --env-file .env -f deploy/docker-compose.yml --profile qwen up -d
@@ -36,6 +36,28 @@ x-seed: &seed
       chmod 755 /data
       chmod 600 /data/.env
       chmod 644 /data/config.yaml /data/TENANT
+      mkdir -p /data/ssh
+      cp /seed/ssh/id_ed25519 /data/ssh/id_ed25519
+      chown 10000:10000 /data/ssh /data/ssh/id_ed25519
+      chmod 700 /data/ssh
+      chmod 600 /data/ssh/id_ed25519
+
+# sandbox: ที่ที่ agent รันคำสั่งจริง ไม่มีไฟล์ลับของ Hermes อยู่ในนี้ (F-13)
+x-sandbox: &sandbox
+  build: ./sandbox
+  image: hermes-collab-sandbox:local
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  command:
+    - sh
+    - -c
+    - |
+      set -e
+      [ -f /etc/ssh/keys/ssh_host_ed25519_key ] || ssh-keygen -q -t ed25519 -N "" -f /etc/ssh/keys/ssh_host_ed25519_key
+      install -d -m 700 -o agent -g agent /home/agent/.ssh
+      install -m 600 -o agent -g agent /seed/id_ed25519.pub /home/agent/.ssh/authorized_keys
+      exec /usr/sbin/sshd -D -e
 
 services:
   # ---------- ห้อง dev ----------
@@ -46,17 +68,29 @@ services:
       - ./data/dev:/seed:ro
       - hermes-dev-data:/data
 
+  sandbox-dev:
+    <<: *sandbox
+    container_name: sandbox-dev
+    hostname: sandbox-dev
+    volumes:
+      - ./data/dev/ssh/id_ed25519.pub:/seed/id_ed25519.pub:ro
+      - sandbox-dev-home:/home/agent
+      - sandbox-dev-keys:/etc/ssh/keys
+    networks:
+      - net-dev
+
   hermes-dev:
     <<: *hermes
     container_name: hermes-dev
     depends_on:
       seed-dev:
         condition: service_completed_successfully
+      sandbox-dev:
+        condition: service_started
     ports:
       - "127.0.0.1:8642:8642"
     volumes:
       - hermes-dev-data:/opt/data
-      - ${CLAUDE_CREDENTIALS_PATH:?set CLAUDE_CREDENTIALS_PATH in .env}:/opt/data/home/.claude/.credentials.json:ro
     networks:
       - net-dev
 
@@ -68,17 +102,29 @@ services:
       - ./data/admin:/seed:ro
       - hermes-admin-data:/data
 
+  sandbox-admin:
+    <<: *sandbox
+    container_name: sandbox-admin
+    hostname: sandbox-admin
+    volumes:
+      - ./data/admin/ssh/id_ed25519.pub:/seed/id_ed25519.pub:ro
+      - sandbox-admin-home:/home/agent
+      - sandbox-admin-keys:/etc/ssh/keys
+    networks:
+      - net-admin
+
   hermes-admin:
     <<: *hermes
     container_name: hermes-admin
     depends_on:
       seed-admin:
         condition: service_completed_successfully
+      sandbox-admin:
+        condition: service_started
     ports:
       - "127.0.0.1:8643:8642"
     volumes:
       - hermes-admin-data:/opt/data
-      - ${CLAUDE_CREDENTIALS_PATH:?set CLAUDE_CREDENTIALS_PATH in .env}:/opt/data/home/.claude/.credentials.json:ro
     networks:
       - net-admin
 
@@ -90,17 +136,29 @@ services:
       - ./data/owner:/seed:ro
       - hermes-owner-data:/data
 
+  sandbox-owner:
+    <<: *sandbox
+    container_name: sandbox-owner
+    hostname: sandbox-owner
+    volumes:
+      - ./data/owner/ssh/id_ed25519.pub:/seed/id_ed25519.pub:ro
+      - sandbox-owner-home:/home/agent
+      - sandbox-owner-keys:/etc/ssh/keys
+    networks:
+      - net-owner
+
   hermes-owner:
     <<: *hermes
     container_name: hermes-owner
     depends_on:
       seed-owner:
         condition: service_completed_successfully
+      sandbox-owner:
+        condition: service_started
     ports:
       - "127.0.0.1:8644:8642"
     volumes:
       - hermes-owner-data:/opt/data
-      - ${CLAUDE_CREDENTIALS_PATH:?set CLAUDE_CREDENTIALS_PATH in .env}:/opt/data/home/.claude/.credentials.json:ro
     networks:
       - net-owner
 
@@ -129,4 +187,10 @@ volumes:
   hermes-dev-data: {}
   hermes-admin-data: {}
   hermes-owner-data: {}
+  sandbox-dev-home: {}
+  sandbox-dev-keys: {}
+  sandbox-admin-home: {}
+  sandbox-admin-keys: {}
+  sandbox-owner-home: {}
+  sandbox-owner-keys: {}
   ollama-models: {}
