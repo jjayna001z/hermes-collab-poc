@@ -1,0 +1,4 @@
+# ไฟล์ที่จะถูกใช้ใน Linux container ต้องจบบรรทัดแบบ LF
+# ถ้าเป็น CRLF (แบบ Windows) sshd และ shell จะอ่านค่าผิด
+deploy/sandbox/** text eol=lf
+*.sh text eol=lf

@@ -1,4 +1,4 @@
-"""Static checks for F-02: deploy/docker-compose.yml and the tenant init script.
+"""Static checks for F-02, F-12, F-13: docker-compose.yml, sandbox and tenant init script.
 
 These run in CI without Docker. The live checks are in deploy/scripts/smoke_test.py.
 """
@@ -52,10 +52,13 @@ def test_seed_copies_tenant_files_into_its_own_volume(compose):
         assert "chown 10000:10000" in script and "chmod 600 /data/.env" in script
 
 
-def test_hermes_waits_for_its_seed(compose):
+def test_hermes_waits_for_its_seed_and_sandbox(compose):
     for t in TENANTS:
         dep = hermes(compose, t)["depends_on"]
-        assert dep == {f"seed-{t}": {"condition": "service_completed_successfully"}}
+        assert dep == {
+            f"seed-{t}": {"condition": "service_completed_successfully"},
+            f"sandbox-{t}": {"condition": "service_started"},
+        }
 
 
 def test_ports_bound_to_localhost_only(compose):
@@ -71,11 +74,11 @@ def test_api_server_enabled_without_hardcoded_key(compose):
         assert "API_SERVER_KEY" not in env
 
 
-def test_claude_credentials_mounted_read_only(compose):
-    for t in TENANTS:
-        creds = [v for v in hermes(compose, t)["volumes"] if ".credentials.json" in v]
-        assert len(creds) == 1 and creds[0].endswith(":ro")
-        assert creds[0].startswith("${CLAUDE_CREDENTIALS_PATH")
+def test_no_claude_credentials_mounted():
+    # F-13: Hermes gets ANTHROPIC_TOKEN from its .env; no Claude Code credential file
+    text = COMPOSE.read_text(encoding="utf-8")
+    assert ".credentials.json" not in text
+    assert "CLAUDE_CREDENTIALS_PATH" not in text
 
 
 def test_ollama_only_in_qwen_profile(compose):
@@ -92,6 +95,99 @@ def test_tenant_templates_exist():
         folder = ROOT / "deploy" / "hermes" / t
         assert (folder / "config.yaml").is_file()
         assert "API_SERVER_KEY=change-me" in (folder / ".env.example").read_text(encoding="utf-8")
+
+
+# --- sandbox (F-13) -----------------------------------------------------------
+
+
+def sandbox(compose, tenant):
+    return compose["services"][f"sandbox-{tenant}"]
+
+
+def test_three_sandbox_services(compose):
+    names = {n for n in compose["services"] if n.startswith("sandbox-")}
+    assert names == {f"sandbox-{t}" for t in TENANTS}
+
+
+def test_sandbox_sees_no_hermes_secrets(compose):
+    for t in TENANTS:
+        volumes = sandbox(compose, t)["volumes"]
+        assert volumes == [
+            f"./data/{t}/ssh/id_ed25519.pub:/seed/id_ed25519.pub:ro",
+            f"sandbox-{t}-home:/home/agent",
+            f"sandbox-{t}-keys:/etc/ssh/keys",
+        ]
+        joined = " ".join(volumes)
+        assert "/opt/data" not in joined
+        assert ".credentials.json" not in joined
+        assert "ssh/id_ed25519:" not in joined  # private key stays with Hermes
+
+
+def test_sandbox_is_private_to_its_tenant(compose):
+    for t in TENANTS:
+        box = sandbox(compose, t)
+        assert box["networks"] == [f"net-{t}"]
+        assert box["hostname"] == f"sandbox-{t}"
+        assert "ports" not in box
+        assert "no-new-privileges:true" in box["security_opt"]
+
+
+def test_seed_gives_hermes_the_private_key(compose):
+    for t in TENANTS:
+        script = compose["services"][f"seed-{t}"]["command"][-1]
+        assert "cp /seed/ssh/id_ed25519 /data/ssh/id_ed25519" in script
+        assert "chmod 600 /data/ssh/id_ed25519" in script
+
+
+def test_tenant_config_runs_terminal_in_own_sandbox():
+    for t in TENANTS:
+        path = ROOT / "deploy" / "hermes" / t / "config.yaml"
+        terminal = yaml.safe_load(path.read_text(encoding="utf-8"))["terminal"]
+        assert terminal["backend"] == "ssh"
+        assert terminal["ssh_host"] == f"sandbox-{t}"
+        assert terminal["ssh_user"] == "agent"
+        assert terminal["ssh_key"] == "/opt/data/ssh/id_ed25519"
+
+
+class StrictLoader(yaml.SafeLoader):
+    """Reads YAML like Hermes does: a key that appears twice is an error, not "last one wins"."""
+
+
+def _mapping_without_duplicates(loader, node, deep=False):
+    keys = [loader.construct_object(key, deep=deep) for key, _ in node.value]
+    duplicates = sorted({k for k in keys if keys.count(k) > 1})
+    if duplicates:
+        raise yaml.constructor.ConstructorError(
+            None, None, f"duplicate keys {duplicates}", node.start_mark
+        )
+    return loader.construct_mapping(node, deep=deep)
+
+
+StrictLoader.add_constructor(
+    yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _mapping_without_duplicates
+)
+
+
+def test_tenant_configs_have_no_duplicate_keys():
+    # Hermes cannot parse a config with a repeated key and silently falls back to
+    # the local terminal, which would put the agent next to the room's secrets.
+    for t in TENANTS:
+        path = ROOT / "deploy" / "hermes" / t / "config.yaml"
+        yaml.load(path.read_text(encoding="utf-8"), Loader=StrictLoader)
+
+
+def test_sandbox_sshd_allows_keys_only():
+    path = ROOT / "deploy" / "sandbox" / "sshd_config"
+    assert b"\r" not in path.read_bytes(), "sshd_config must use LF line endings"
+    settings = dict(
+        line.split(None, 1)
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.startswith("#")
+    )
+    assert settings["PasswordAuthentication"] == "no"
+    assert settings["PermitRootLogin"] == "no"
+    assert settings["AllowUsers"] == "agent"
+    assert settings["AllowTcpForwarding"] == "no"
 
 
 # --- init_tenants.py ---------------------------------------------------------
@@ -112,9 +208,9 @@ def repo(tmp_path):
     return tmp_path
 
 
-def test_init_generates_distinct_keys(repo, tmp_path):
+def test_init_generates_distinct_keys(repo):
     mod = load_init_module()
-    keys = mod.init(repo, home=tmp_path / "nohome")
+    keys = mod.init(repo)
     assert set(keys) == set(TENANTS)
     assert len(set(keys.values())) == len(TENANTS)
     for t, key in keys.items():
@@ -124,30 +220,64 @@ def test_init_generates_distinct_keys(repo, tmp_path):
         assert (repo / "deploy" / "data" / t / "TENANT").read_text().strip() == t
 
 
-def test_init_syncs_root_env(repo, tmp_path):
+def test_init_syncs_root_env(repo):
     mod = load_init_module()
-    keys = mod.init(repo, home=tmp_path / "nohome")
+    keys = mod.init(repo)
     root_env = mod.read_env(repo / ".env")
     for t, key in keys.items():
         assert root_env[f"HERMES_{t.upper()}_KEY"] == key
 
 
-def test_init_is_idempotent(repo, tmp_path):
+def test_init_is_idempotent(repo):
     mod = load_init_module()
-    first = mod.init(repo, home=tmp_path / "nohome")
+    first = mod.init(repo)
     config = repo / "deploy" / "data" / "dev" / "config.yaml"
     config.write_text("# edited by hand\n", encoding="utf-8")
-    second = mod.init(repo, home=tmp_path / "nohome")
+    second = mod.init(repo)
     assert first == second
     assert config.read_text(encoding="utf-8") == "# edited by hand\n"
 
 
-def test_init_finds_claude_credentials(repo, tmp_path):
+def test_init_copies_claude_token_to_every_tenant(repo):
     mod = load_init_module()
-    home = tmp_path / "home"
-    (home / ".claude").mkdir(parents=True)
-    (home / ".claude" / ".credentials.json").write_text("{}", encoding="utf-8")
-    mod.init(repo, home=home)
-    path = mod.read_env(repo / ".env")["CLAUDE_CREDENTIALS_PATH"]
-    assert path.endswith("/.claude/.credentials.json")
-    assert "\\" not in path
+    mod.init(repo)  # root .env still has the change-me placeholder
+    for t in TENANTS:
+        assert "ANTHROPIC_TOKEN" not in mod.read_env(repo / "deploy" / "data" / t / ".env")
+
+    mod.set_env_value(repo / ".env", "ANTHROPIC_TOKEN", "sk-ant-oat01-fake-for-tests")
+    mod.init(repo)
+    for t in TENANTS:
+        env = mod.read_env(repo / "deploy" / "data" / t / ".env")
+        assert env["ANTHROPIC_TOKEN"] == "sk-ant-oat01-fake-for-tests"
+
+
+def test_init_updates_claude_token_when_it_changes(repo):
+    mod = load_init_module()
+    mod.set_env_value(repo / ".env", "ANTHROPIC_TOKEN", "sk-ant-oat01-old")
+    mod.init(repo)
+    mod.set_env_value(repo / ".env", "ANTHROPIC_TOKEN", "sk-ant-oat01-new")
+    mod.init(repo)
+    env = mod.read_env(repo / "deploy" / "data" / "dev" / ".env")
+    assert env["ANTHROPIC_TOKEN"] == "sk-ant-oat01-new"
+
+
+def test_init_creates_one_ssh_key_pair_per_tenant(repo):
+    mod = load_init_module()
+    mod.init(repo)
+    publics = set()
+    for t in TENANTS:
+        ssh = repo / "deploy" / "data" / t / "ssh"
+        assert (ssh / "id_ed25519").is_file()
+        public = (ssh / "id_ed25519.pub").read_text(encoding="utf-8").strip()
+        assert public.startswith("ssh-ed25519 ") and public.endswith(f"hermes-{t}")
+        publics.add(public)
+    assert len(publics) == len(TENANTS)
+
+
+def test_init_keeps_existing_ssh_key(repo):
+    mod = load_init_module()
+    mod.init(repo)
+    public = repo / "deploy" / "data" / "dev" / "ssh" / "id_ed25519.pub"
+    first = public.read_text(encoding="utf-8")
+    mod.init(repo)
+    assert public.read_text(encoding="utf-8") == first

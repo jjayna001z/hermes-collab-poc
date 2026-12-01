@@ -6,7 +6,8 @@ What it does (safe to run again; it never overwrites existing values):
 - copies deploy/hermes/<tenant>/config.yaml and .env.example into deploy/data/<tenant>/
 - generates a random API_SERVER_KEY for each tenant
 - creates the root .env from .env.example if missing, and syncs HERMES_<TENANT>_KEY
-- fills CLAUDE_CREDENTIALS_PATH in the root .env if the Claude Code credential file exists
+- copies ANTHROPIC_TOKEN from the root .env into every tenant's .env (F-13)
+- creates an SSH key pair per tenant so Hermes can reach its own sandbox (F-13)
 
 It never prints keys.
 """
@@ -16,6 +17,7 @@ from __future__ import annotations
 import re
 import secrets
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -69,43 +71,77 @@ def init_tenant(repo_root: Path, tenant: str) -> str:
     marker = data / "TENANT"
     if not marker.exists():
         marker.write_text(tenant + "\n", encoding="utf-8")
+
+    ensure_ssh_key(data, tenant)
     return key
 
 
-def find_claude_credentials(home: Path) -> Path | None:
-    path = home / ".claude" / ".credentials.json"
-    return path if path.is_file() else None
+def ensure_ssh_key(data: Path, tenant: str) -> Path:
+    """Create data/ssh/id_ed25519 and id_ed25519.pub once. Returns the private key path."""
+    ssh_dir = data / "ssh"
+    private = ssh_dir / "id_ed25519"
+    public = ssh_dir / "id_ed25519.pub"
+    if private.is_file() and public.is_file():
+        return private
+
+    keygen = shutil.which("ssh-keygen")
+    if keygen is None:
+        raise RuntimeError(
+            "ssh-keygen not found. On Windows enable 'OpenSSH Client' in Optional features."
+        )
+    ssh_dir.mkdir(parents=True, exist_ok=True)
+    # a half-made pair is useless; remove it so ssh-keygen does not ask to overwrite
+    private.unlink(missing_ok=True)
+    public.unlink(missing_ok=True)
+    subprocess.run(
+        [keygen, "-q", "-t", "ed25519", "-N", "", "-C", f"hermes-{tenant}", "-f", str(private)],
+        check=True,
+        stdout=subprocess.DEVNULL,
+    )
+    return private
 
 
-def init(repo_root: Path, home: Path | None = None) -> dict[str, str]:
+def claude_token(root_env: Path) -> str:
+    """ANTHROPIC_TOKEN from the root .env, or "" while it is missing or still a placeholder."""
+    token = read_env(root_env).get("ANTHROPIC_TOKEN", "").strip()
+    return "" if not token or token.startswith(PLACEHOLDER) else token
+
+
+def init(repo_root: Path) -> dict[str, str]:
     """Initialise every tenant and the root .env. Returns {tenant: key}."""
-    keys = {tenant: init_tenant(repo_root, tenant) for tenant in TENANTS}
-
     root_env = repo_root / ".env"
     if not root_env.exists():
         shutil.copyfile(repo_root / ".env.example", root_env)
+
+    keys = {tenant: init_tenant(repo_root, tenant) for tenant in TENANTS}
     for tenant, key in keys.items():
         set_env_value(root_env, f"HERMES_{tenant.upper()}_KEY", key)
 
-    if not read_env(root_env).get("CLAUDE_CREDENTIALS_PATH"):
-        found = find_claude_credentials(home or Path.home())
-        if found:
-            set_env_value(root_env, "CLAUDE_CREDENTIALS_PATH", found.resolve().as_posix())
+    # one token for every room; change it in the root .env and run this script again
+    token = claude_token(root_env)
+    if token:
+        for tenant in TENANTS:
+            tenant_env = repo_root / "deploy" / "data" / tenant / ".env"
+            set_env_value(tenant_env, "ANTHROPIC_TOKEN", token)
     return keys
 
 
 def main() -> int:
     repo_root = Path(__file__).resolve().parents[2]
-    init(repo_root)
-    root_env = read_env(repo_root / ".env")
+    try:
+        init(repo_root)
+    except RuntimeError as exc:
+        print("ERROR:", exc)
+        return 1
     print("Initialised tenants:", ", ".join(TENANTS))
     print("  data folders: deploy/data/<tenant>/ (ignored by Git)")
     print("  root .env:    HERMES_<TENANT>_KEY synced")
-    if root_env.get("CLAUDE_CREDENTIALS_PATH"):
-        print("  Claude credential: found, path written to .env")
+    print("  SSH keys:     deploy/data/<tenant>/ssh/id_ed25519(.pub)")
+    if claude_token(repo_root / ".env"):
+        print("  Claude token: copied to every tenant's .env")
     else:
-        print("  Claude credential: NOT found. Log in with Claude Code first,")
-        print("  or set CLAUDE_CREDENTIALS_PATH in .env by hand.")
+        print("  Claude token: NOT set. Run `claude setup-token` and put the result")
+        print("  in the root .env as ANTHROPIC_TOKEN=..., then run this script again.")
         return 1
     return 0
 
