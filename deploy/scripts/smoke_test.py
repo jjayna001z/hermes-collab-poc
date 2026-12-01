@@ -103,7 +103,7 @@ def main() -> int:
     verdict = proc.stdout.strip() or f"docker exec failed (exit {proc.returncode})"
     results.append(("3. hermes-dev cannot reach hermes-admin", verdict == "BLOCKED", verdict[:80]))
 
-        # 5. /opt/data is not writable by group or others (F-12)
+    # 5. /opt/data is not writable by group or others (F-12)
     modes = {}
     for t in TENANTS:
         proc = docker_exec(f"hermes-{t}", "stat", "-c", "%a", "/opt/data")
@@ -111,7 +111,6 @@ def main() -> int:
     safe = all(m.isdigit() and int(m, 8) & 0o022 == 0 for m in modes.values())
     detail = " ".join(f"{t}={m}" for t, m in modes.items())
     results.append(("5. /opt/data not writable by others", safe, detail))
-
 
     # 4. chat with Claude
     if not args.no_chat:
