@@ -34,7 +34,7 @@ Hermes container ต่อห้อง (dev / admin / owner)
 | Web app | Login, Workspace (แชต), Board, Admin | `apps/web/` |
 | Backend API | auth, membership, proxy ไป Hermes, บอร์ด, admin | `apps/api/` |
 | Board MCP server | tool สำหรับ agent ส่งงานข้ามห้อง | `services/board-mcp/` |
-| Hermes (ต่อห้อง) | agent ประจำห้อง เปิด API server | `deploy/hermes/<tenant>/` |
+| Hermes (ต่อห้อง) | agent ประจำห้อง เปิด API server (dev `127.0.0.1:8642`, admin `:8643`, owner `:8644`) | template: `deploy/hermes/<tenant>/` · ของจริง: `deploy/data/<tenant>/` (ไม่ขึ้น Git) |
 | PostgreSQL | ข้อมูลของแอป | `deploy/docker-compose.yml` |
 
 ## 3. Data model

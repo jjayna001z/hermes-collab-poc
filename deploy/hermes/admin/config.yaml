@@ -1,0 +1,16 @@
+# Hermes config ของห้อง admin (template)
+# init_tenants.py จะ copy ไฟล์นี้ไป deploy/data/admin/config.yaml ครั้งแรกเท่านั้น
+# แก้ค่าจริงที่ deploy/data/admin/config.yaml แล้ว restart container
+
+model:
+  # ช่วงพัฒนา: Claude ผ่าน credential ของ Claude Code ที่ mount เข้ามา
+  provider: "anthropic"
+  # รุ่นที่เอกสาร Hermes ยกตัวอย่างไว้ เปลี่ยนเป็นรุ่นอื่นได้ เช่น claude-sonnet-5-5 หรือ claude-haiku-5-5
+  default: "claude-sonnet-4-6"
+
+  # สลับไปใช้ Qwen3 8B (ต้องเปิด --profile qwen และ ollama pull qwen3:8b ก่อน):
+  # provider: "ollama"
+  # base_url: "http://ollama:11434/v1"
+  # default: "qwen3:8b"
+  # context_length: 65536
+  # ollama_num_ctx: 65536

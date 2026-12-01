@@ -1,0 +1,79 @@
+# Hermes Collaboration PoC — Hermes 3 ห้อง (F-02)
+#
+# รันจาก root ของ repo:
+#   python deploy/scripts/init_tenants.py
+#   docker compose --env-file .env -f deploy/docker-compose.yml up -d
+#
+# Qwen ผ่าน Ollama (ทางเลือก):
+#   docker compose --env-file .env -f deploy/docker-compose.yml --profile qwen up -d
+#
+# ห้ามเขียน key หรือ token ในไฟล์นี้ key ของแต่ละห้องอยู่ใน deploy/data/<tenant>/.env
+
+name: hermes-collab
+
+x-hermes: &hermes
+  image: nousresearch/hermes-agent:${HERMES_IMAGE_TAG:-stable}
+  command: gateway run
+  restart: unless-stopped
+  environment:
+    API_SERVER_ENABLED: "true"
+    API_SERVER_HOST: "0.0.0.0"
+    API_SERVER_PORT: "8642"
+
+services:
+  hermes-dev:
+    <<: *hermes
+    container_name: hermes-dev
+    ports:
+      - "127.0.0.1:8642:8642"
+    volumes:
+      - ./data/dev:/opt/data
+      - ${CLAUDE_CREDENTIALS_PATH:?set CLAUDE_CREDENTIALS_PATH in .env}:/opt/data/home/.claude/.credentials.json:ro
+    networks:
+      - net-dev
+
+  hermes-admin:
+    <<: *hermes
+    container_name: hermes-admin
+    ports:
+      - "127.0.0.1:8643:8642"
+    volumes:
+      - ./data/admin:/opt/data
+      - ${CLAUDE_CREDENTIALS_PATH:?set CLAUDE_CREDENTIALS_PATH in .env}:/opt/data/home/.claude/.credentials.json:ro
+    networks:
+      - net-admin
+
+  hermes-owner:
+    <<: *hermes
+    container_name: hermes-owner
+    ports:
+      - "127.0.0.1:8644:8642"
+    volumes:
+      - ./data/owner:/opt/data
+      - ${CLAUDE_CREDENTIALS_PATH:?set CLAUDE_CREDENTIALS_PATH in .env}:/opt/data/home/.claude/.credentials.json:ro
+    networks:
+      - net-owner
+
+  # ทางเลือก: Qwen3 8B ผ่าน Ollama เปิดด้วย --profile qwen
+  ollama:
+    image: ollama/ollama:${OLLAMA_IMAGE_TAG:-latest}
+    container_name: ollama
+    profiles:
+      - qwen
+    restart: unless-stopped
+    environment:
+      OLLAMA_CONTEXT_LENGTH: "${OLLAMA_CONTEXT_LENGTH:-65536}"
+    volumes:
+      - ollama-models:/root/.ollama
+    networks:
+      - net-dev
+      - net-admin
+      - net-owner
+
+networks:
+  net-dev: {}
+  net-admin: {}
+  net-owner: {}
+
+volumes:
+  ollama-models: {}
