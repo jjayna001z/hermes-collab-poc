@@ -33,8 +33,26 @@ def test_three_hermes_services(compose):
 
 
 def test_each_tenant_has_its_own_network(compose):
+    # net-<room>: Hermes and its sandbox · link-<room>: Hermes and the backend (F-05)
     for t in TENANTS:
-        assert hermes(compose, t)["networks"] == [f"net-{t}"]
+        assert hermes(compose, t)["networks"] == [f"net-{t}", f"link-{t}"]
+
+
+def members(compose, network):
+    return {name for name, svc in compose["services"].items() if network in svc.get("networks", [])}
+
+
+def test_link_network_holds_only_the_rooms_hermes_and_the_backend(compose):
+    for t in TENANTS:
+        assert members(compose, f"link-{t}") == {f"hermes-{t}", "api"}
+        assert f"link-{t}" in compose["networks"]
+
+
+def test_backend_never_joins_a_room_network(compose):
+    # on net-<room> the backend would be reachable from the agent's sandbox
+    for t in TENANTS:
+        assert members(compose, f"net-{t}") >= {f"hermes-{t}", f"sandbox-{t}"}
+        assert "api" not in members(compose, f"net-{t}")
 
 
 def test_each_tenant_has_its_own_named_volume(compose):
@@ -238,7 +256,7 @@ def test_api_is_private_to_the_app(compose):
     api = compose["services"]["api"]
     assert "profiles" not in api  # started by `up`
     assert api["ports"] == ["127.0.0.1:8000:8000"]
-    assert api["networks"] == ["net-app"]  # F-05 adds the tenant networks
+    assert api["networks"] == ["net-app", "link-dev", "link-admin", "link-owner"]
     assert api["depends_on"] == {"db": {"condition": "service_healthy"}}
     assert api["image"] == compose["services"]["api-tools"]["image"]
 

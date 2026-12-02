@@ -170,3 +170,19 @@ class AuthSession(Base):
     token_hash: Mapped[str] = mapped_column(String(64), unique=True)
     created_at: Mapped[datetime] = now()
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class ChatRun(Base):
+    """One answer the agent started for a chat (F-05). run_id is Hermes's own id for the run.
+
+    Kept so the backend can tell whose run a stream request is for: everyone in a room shares
+    the same Hermes key, so Hermes itself cannot tell the people apart.
+    """
+
+    __tablename__ = "chat_run"
+
+    run_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    chat_session_id: Mapped[int] = mapped_column(
+        ForeignKey("chat_session.id", ondelete="CASCADE"), index=True
+    )
+    created_at: Mapped[datetime] = now()

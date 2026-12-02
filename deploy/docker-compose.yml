@@ -93,6 +93,7 @@ services:
       - hermes-dev-data:/opt/data
     networks:
       - net-dev
+      - link-dev
 
   # ---------- ห้อง admin ----------
   seed-admin:
@@ -127,6 +128,7 @@ services:
       - hermes-admin-data:/opt/data
     networks:
       - net-admin
+      - link-admin
 
   # ---------- ห้อง owner ----------
   seed-owner:
@@ -161,6 +163,7 @@ services:
       - hermes-owner-data:/opt/data
     networks:
       - net-owner
+      - link-owner
 
 
     # ---------- ฐานข้อมูลของแอป (F-03) ----------
@@ -242,6 +245,9 @@ services:
     # F-05 จะเพิ่ม network ของแต่ละห้อง เพื่อให้ backend เรียก Hermes ได้
     networks:
       - net-app
+      - link-dev
+      - link-admin
+      - link-owner
 
 
   # Web app (F-04): http://localhost:3000 เบราว์เซอร์คุยกับ service นี้ตัวเดียว
@@ -290,6 +296,9 @@ networks:
   net-dev: {}
   net-admin: {}
   net-owner: {}
+  link-dev: {}
+  link-admin: {}
+  link-owner: {}
 
 volumes:
   hermes-dev-data: {}
