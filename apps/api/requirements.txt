@@ -1,6 +1,8 @@
-# Backend runtime libraries (F-03). Pinned so every machine and CI install the same versions.
+# Backend runtime libraries (F-03, F-04). Pinned so every machine and CI install the same versions.
 sqlalchemy==2.1.9
 alembic==1.20.1
 psycopg[binary]==3.3.9
 argon2-cffi==25.1.0
 cryptography==51.0.0
+fastapi==0.165.0
+uvicorn==0.55.0

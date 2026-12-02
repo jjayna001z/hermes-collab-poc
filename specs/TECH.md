@@ -41,7 +41,7 @@ Hermes container ต่อห้อง (dev / admin / owner)
 
 ## 3. Data model
 
-ฐานข้อมูลของแอปเก็บแค่ผู้ใช้ สิทธิ์ และบอร์ด ประวัติแชตและ memory อยู่ใน volume ของ Hermes แต่ละห้อง
+ฐานข้อมูลของแอปเก็บแค่ผู้ใช้ สิทธิ์ session และบอร์ด ประวัติแชตและ memory อยู่ใน volume ของ Hermes แต่ละห้อง
 
 | Entity | Field หลัก | หมายเหตุ |
 | --- | --- | --- |
@@ -53,16 +53,21 @@ Hermes container ต่อห้อง (dev / admin / owner)
 | `task_comment` | id, card_id, tenant_id, author, body | การตอบกลับบนการ์ด |
 | `approval_log` | id, tenant_id, user_id, run_id, request_id, choice, at | choice: `once`, `session`, `always`, `deny` |
 | `mcp_token` | id, tenant_id, token_hash, revoked_at | เก็บแค่ SHA-256 ของ token |
+| `auth_session` | id, user_id, token_hash, created_at, expires_at | 1 แถวต่อ 1 เบราว์เซอร์ที่ล็อกอิน · เก็บแค่ SHA-256 ของ token ใน cookie `hc_session` · อายุ 8 ชั่วโมง |
 
 โค้ดอยู่ที่ `apps/api/app/models.py` และ migration อยู่ที่ `apps/api/migrations/versions/`
 
 ## 4. API ของ backend
 
-ทุก endpoint ที่มี `{tenant}` ต้องตรวจ membership ก่อน
+ทุก endpoint ที่มี `{tenant}` ต้องอยู่ใน router `/tenants/{tenant}` ใน `apps/api/app/routes/tenants.py` ซึ่งตรวจ membership ให้ทั้ง router
+ยังไม่ล็อกอินได้ 401 · ไม่ได้สังกัดห้องนั้นหรือห้องไม่มีอยู่ได้ 403 (F-04)
 
 | Method | Path | หน้าที่ | เรียก Hermes |
 | --- | --- | --- | --- |
 | POST | `/auth/login` | ล็อกอิน คืน session cookie | — |
+| POST | `/auth/logout` | ออกจากระบบ ลบ session | — |
+| GET | `/auth/me` | ข้อมูลผู้ใช้ที่ล็อกอินอยู่ | — |
+| GET | `/tenants/{tenant}` | ชื่อห้อง (ไม่มี url หรือ key ของ Hermes) | — |
 | GET | `/me/tenants` | ห้องที่ฉันเข้าได้ | — |
 | GET, POST | `/tenants/{tenant}/sessions` | รายการแชต / เปิดแชตใหม่ | `/api/sessions` |
 | POST | `/tenants/{tenant}/sessions/{id}/messages` | ส่งข้อความ คืน run_id | `POST /v1/runs` |
@@ -115,3 +120,4 @@ Hermes container ต่อห้อง (dev / admin / owner)
 | AD-5 | terminal backend เป็น `ssh` ไปที่ sandbox ของห้อง ไม่ใช้ `local` หรือ `docker` | `local` ให้ agent อ่าน `.env` และ credential ได้ ส่วน `docker` ต้อง mount `docker.sock` และข้ามการขออนุมัติคำสั่งเสี่ยง (F-13) |
 | AD-6 | เชื่อม Claude ด้วย setup-token ใน `.env` ของห้อง ไม่ mount `.credentials.json` ของ Claude Code | Hermes หาไฟล์ไม่เจอเพราะ `HOME` ใน container ต่างกัน และถ้าเจอ จะต่ออายุ refresh token ที่ใช้ได้ครั้งเดียวแต่เขียนกลับไม่ได้ จน Claude Code บนเครื่องหลุด login (F-13) |
 | AD-7 | ฐานข้อมูลใช้ SQLAlchemy 2.1 + Alembic + psycopg 3 · รหัสผ่าน argon2 · `hermes_key` Fernet · `mcp_token` SHA-256 | backend ต้องถอดรหัส `hermes_key` เพื่อเรียก Hermes ส่วนรหัสผ่านและ token แค่ต้องเทียบ จึงเก็บแบบย้อนกลับไม่ได้ (F-03) |
+| AD-8 | session เก็บใน DB เป็น SHA-256 ของ token ใน cookie `HttpOnly`, `Secure`, `SameSite=Lax` · endpoint ที่มี `{tenant}` อยู่ใน router เดียวที่ตรวจ membership และมี test ไล่ทุก route · admin ไม่ได้สิทธิ์เข้าห้องอัตโนมัติ | ออกจากระบบแล้ว cookie ใช้ต่อไม่ได้จริง · DB หลุดก็เอา hash ไปใช้แทน cookie ไม่ได้ · endpoint ใหม่ลืมตรวจสิทธิ์ไม่ได้ (F-04) |

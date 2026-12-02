@@ -207,6 +207,43 @@ services:
       - net-app
 
 
+  # Backend API (F-04): http://localhost:8000 หน้าทดสอบอยู่ที่ /docs
+  # ตอนเริ่มจะ migrate ให้ล่าสุดก่อน แล้วค่อยเปิด uvicorn
+  # mount repo ไว้และใช้ --reload แก้โค้ดใน apps/api แล้ว backend โหลดใหม่เอง
+  api:
+    build:
+      context: ..
+      dockerfile: apps/api/Dockerfile
+    image: hermes-collab-api:local
+    container_name: app-api
+    restart: unless-stopped
+    working_dir: /repo/apps/api
+    command:
+      - sh
+      - -c
+      - >-
+        python -m alembic upgrade head &&
+        exec python -m uvicorn app.main:create_app --factory
+        --host 0.0.0.0 --port 8000 --reload
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-hermes}:${POSTGRES_PASSWORD:?run init_tenants.py first}@db:5432/${POSTGRES_DB:-hermes_collab}
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ..:/repo
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+    depends_on:
+      db:
+        condition: service_healthy
+    # F-05 จะเพิ่ม network ของแต่ละห้อง เพื่อให้ backend เรียก Hermes ได้
+    networks:
+      - net-app
+
+
   # ทางเลือก: Qwen3 8B ผ่าน Ollama เปิดด้วย --profile qwen
   ollama:
     image: ollama/ollama:${OLLAMA_IMAGE_TAG:-latest}

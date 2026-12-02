@@ -234,6 +234,29 @@ def test_api_tools_database_url_comes_from_env(compose):
     assert "${POSTGRES_PASSWORD" in url and "@db:5432/" in url
 
 
+def test_api_is_private_to_the_app(compose):
+    api = compose["services"]["api"]
+    assert "profiles" not in api  # started by `up`
+    assert api["ports"] == ["127.0.0.1:8000:8000"]
+    assert api["networks"] == ["net-app"]  # F-05 adds the tenant networks
+    assert api["depends_on"] == {"db": {"condition": "service_healthy"}}
+    assert api["image"] == compose["services"]["api-tools"]["image"]
+
+
+def test_api_migrates_then_runs_the_app_factory(compose):
+    command = " ".join(compose["services"]["api"]["command"])
+    assert command.index("alembic upgrade head") < command.index("uvicorn")
+    assert "app.main:create_app --factory" in command
+    assert "/health" in " ".join(compose["services"]["api"]["healthcheck"]["test"])
+
+
+def test_api_database_url_comes_from_env(compose):
+    assert (
+        compose["services"]["api"]["environment"]["DATABASE_URL"]
+        == compose["services"]["api-tools"]["environment"]["DATABASE_URL"]
+    )
+
+
 # --- init_tenants.py ---------------------------------------------------------
 
 

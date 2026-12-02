@@ -48,6 +48,8 @@
 | เปิดฐานข้อมูล | `DC up -d db` |
 | migration ให้ล่าสุด | `DC run --rm api-tools python -m alembic -c apps/api/alembic.ini upgrade head` |
 | ข้อมูลจำลอง | `DC run --rm -w /repo/apps/api api-tools python -m app.seed` |
+| เปิด backend | `DC up -d api` แล้วเปิด http://localhost:8000/docs |
+| ดู log ของ backend | `docker logs -f app-api` |
 
 `DC` คือ `docker compose --env-file .env -f deploy/docker-compose.yml` ส่วน `api-tools` คือ container ของ backend
 บน Windows ห้ามรันโค้ดใน `apps/api` ตรง ๆ เพราะ Smart App Control บล็อก DLL ของ library (ดู `apps/api/README.md`)

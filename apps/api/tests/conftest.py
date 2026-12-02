@@ -76,3 +76,50 @@ def migrated_url(database_url, alembic_cfg):
     """An empty database with every migration applied."""
     command.upgrade(alembic_cfg, "head")
     return database_url
+
+
+# ---------- F-04: the app with mock data ----------
+
+SEED_PASSWORD = "seed-password-for-tests"
+
+
+@pytest.fixture
+def seeded_url(migrated_url):
+    """A migrated database with the mock rooms and users from app.seed."""
+    from cryptography.fernet import Fernet
+    from sqlalchemy.orm import Session
+
+    from app.seed import TENANTS, seed
+
+    engine = create_engine(migrated_url)
+    hermes = {slug: (f"http://hermes-{slug}:8642", f"test-key-{slug}") for slug, _, _ in TENANTS}
+    with Session(engine) as session:
+        seed(
+            session,
+            hermes=hermes,
+            encryption_key=Fernet.generate_key().decode(),
+            user_password=SEED_PASSWORD,
+        )
+    engine.dispose()
+    return migrated_url
+
+
+@pytest.fixture
+def client(seeded_url):
+    """A test browser for the API. https, because the session cookie is Secure."""
+    from fastapi.testclient import TestClient
+
+    from app.main import create_app
+
+    with TestClient(create_app(seeded_url), base_url="https://testserver") as c:
+        yield c
+
+
+@pytest.fixture
+def login(client):
+    """login("somchai") logs the test browser in as that mock user."""
+
+    def _login(username: str, password: str = SEED_PASSWORD):
+        return client.post("/auth/login", json={"username": username, "password": password})
+
+    return _login
