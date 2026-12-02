@@ -1,4 +1,4 @@
-# deploy — Hermes 3 ห้องใน Docker (F-02, F-12, F-13)
+# deploy — Hermes 3 ห้องและฐานข้อมูลของแอปใน Docker (F-02, F-12, F-13, F-03)
 
 | ห้อง | Hermes | API server บนเครื่อง | sandbox ของ agent | ข้อมูลของห้อง (Docker volume) |
 | --- | --- | --- | --- | --- |
@@ -19,6 +19,16 @@ sandbox-dev (มีแค่ /home/agent ไม่มีไฟล์ลับ)
 
 tool `terminal`, `read_file`, `write_file`, `patch`, `search_files` และ `execute_code` ไปรันที่ sandbox ของห้องทั้งหมด
 agent จึงอ่าน `.env` ของห้อง (API key และ token ของ Claude) ไม่ได้ และ Hermes ยังถามอนุมัติก่อนรันคำสั่งเสี่ยงเหมือนเดิม
+
+## ฐานข้อมูลของแอป (F-03)
+
+| service | container | เปิดที่เครื่อง | network | ข้อมูล |
+| --- | --- | --- | --- | --- |
+| `db` (PostgreSQL 16) | `app-db` | `127.0.0.1:5432` | `net-app` เท่านั้น | volume `hermes-collab_postgres-data` |
+
+- เก็บผู้ใช้ สิทธิ์ และบอร์ด ประวัติแชตยังอยู่กับ Hermes แต่ละห้อง
+- Hermes และ sandbox ทุกห้องต่อ DB ไม่ได้ เพราะไม่มี network ร่วมกัน ทุกคำขอต้องผ่าน backend (F-04)
+- `init_tenants.py` สุ่ม `POSTGRES_PASSWORD` และสร้าง `DATABASE_URL` ให้ตรงกัน PostgreSQL ใช้รหัสนี้**ตอนสร้าง volume ครั้งแรกเท่านั้น** เปลี่ยนรหัสภายหลังต้องล้าง DB (ดูหัวข้อ "ล้างฐานข้อมูลของแอป")
 
 ## ไฟล์อยู่ที่ไหน
 
@@ -86,6 +96,8 @@ docker compose --env-file .env -f deploy/docker-compose.yml up -d --build --forc
 | ดู log ของ seed | `docker logs seed-dev` |
 | หยุดทั้งหมด (ข้อมูลยังอยู่) | `docker compose --env-file .env -f deploy/docker-compose.yml down` |
 | ทดสอบโดยไม่เรียก Claude | `python deploy/scripts/smoke_test.py --no-chat` |
+| ดูว่า DB พร้อมไหม | `docker compose --env-file .env -f deploy/docker-compose.yml ps db` (ต้องเป็น `healthy`) |
+| เปิด psql เข้า DB | `docker exec -it app-db psql -U hermes -d hermes_collab` (ออกด้วย `\q`) |
 
 ## แก้ config ของห้อง
 
@@ -108,6 +120,17 @@ docker compose --env-file .env -f deploy/docker-compose.yml up -d
 
 ประวัติแชต memory และงานใน sandbox ของห้องนั้นจะหายหมด ส่วน key และ config ยังอยู่ใน `deploy/data/dev/`
 ลบ volume ทั้ง 3 ตัวพร้อมกันเสมอ ถ้าลบแค่ `sandbox-dev-keys` ดูหัวข้อ "agent รันคำสั่งไม่ได้" ข้อ 3
+
+## ล้างฐานข้อมูลของแอป
+
+```
+docker compose --env-file .env -f deploy/docker-compose.yml stop db
+docker compose --env-file .env -f deploy/docker-compose.yml rm -f db
+docker volume rm hermes-collab_postgres-data
+docker compose --env-file .env -f deploy/docker-compose.yml up -d db
+```
+
+ผู้ใช้และบอร์ดทั้งหมดจะหาย Hermes ทุกห้องไม่ได้รับผลกระทบ ใช้เมื่อเปลี่ยน `POSTGRES_PASSWORD` หรืออยากเริ่มข้อมูลจำลองใหม่
 
 ## ถ้าแชตกับ Claude ไม่ได้
 

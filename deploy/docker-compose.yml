@@ -1,4 +1,4 @@
-# Hermes Collaboration PoC — Hermes 3 ห้อง (F-02, F-12, F-13)
+# Hermes Collaboration PoC — Hermes 3 ห้อง (F-02, F-12, F-13) และฐานข้อมูลของแอป (F-03)
 #
 # รันจาก root ของ repo:
 #   python deploy/scripts/init_tenants.py
@@ -162,6 +162,30 @@ services:
     networks:
       - net-owner
 
+
+    # ---------- ฐานข้อมูลของแอป (F-03) ----------
+  db:
+    image: postgres:${POSTGRES_IMAGE_TAG:-16-alpine}
+    container_name: app-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-hermes}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run init_tenants.py first}
+      POSTGRES_DB: ${POSTGRES_DB:-hermes_collab}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      # $$ ส่ง $ ให้ shell ใน container ขยายเอง compose จะไม่แทนค่า
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - net-app
+
+
   # ทางเลือก: Qwen3 8B ผ่าน Ollama เปิดด้วย --profile qwen
   ollama:
     image: ollama/ollama:${OLLAMA_IMAGE_TAG:-latest}
@@ -179,6 +203,7 @@ services:
       - net-owner
 
 networks:
+  net-app: {}
   net-dev: {}
   net-admin: {}
   net-owner: {}
@@ -193,4 +218,5 @@ volumes:
   sandbox-admin-keys: {}
   sandbox-owner-home: {}
   sandbox-owner-keys: {}
+  postgres-data: {}
   ollama-models: {}
