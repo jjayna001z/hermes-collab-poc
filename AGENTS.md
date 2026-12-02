@@ -50,16 +50,20 @@
 | ข้อมูลจำลอง | `DC run --rm -w /repo/apps/api api-tools python -m app.seed` |
 | เปิด backend | `DC up -d api` แล้วเปิด http://localhost:8000/docs |
 | ดู log ของ backend | `docker logs -f app-api` |
+| เปิดหน้าเว็บ | `DC up -d web` แล้วเปิด http://localhost:3000 |
+| lint และ TypeScript ของเว็บ | `DC run --rm web npm run lint` และ `DC run --rm web npm run typecheck` |
+| build เว็บ | `DC run --rm web npm run build` |
 
 `DC` คือ `docker compose --env-file .env -f deploy/docker-compose.yml` ส่วน `api-tools` คือ container ของ backend
 บน Windows ห้ามรันโค้ดใน `apps/api` ตรง ๆ เพราะ Smart App Control บล็อก DLL ของ library (ดู `apps/api/README.md`)
 
-เมื่อเพิ่ม `apps/web` ให้เพิ่มคำสั่ง lint และ test ของ Node ลงตารางนี้และใน CI ด้วย
+CI รันคำสั่งของเว็บทั้ง 3 ตัวด้วย (lint และ typecheck ใน job `lint`, build ใน job `test`) เว็บก็รันใน container `web` ไม่ต้องลง Node บนเครื่อง
 
 ## 5. Definition of done
 
 - [ ] acceptance criteria ใน issue ผ่านครบ และมี test ครอบข้อที่ทดสอบอัตโนมัติได้
 - [ ] `python -m ruff check .` และ `python -m pytest` ผ่านในเครื่อง
+- [ ] ถ้าแก้ `apps/web` ให้ lint, typecheck และ build ของเว็บผ่านด้วย
 - [ ] ไม่มี secret ใน diff
 - [ ] ถ้าเปลี่ยน API, data model หรือการตัดสินใจ ให้แก้ `specs/TECH.md` ใน PR เดียวกัน
 - [ ] ถ้าเพิ่มตัวแปร environment ให้เพิ่มใน `.env.example` ด้วย

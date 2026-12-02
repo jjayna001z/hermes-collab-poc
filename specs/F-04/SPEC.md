@@ -86,19 +86,21 @@ PR A ใช้ `Refs #4` ส่วน PR B ใช้ `Closes #4`
 
 | ไฟล์ | ใหม่หรือแก้ | ทำอะไร |
 | --- | --- | --- |
-| `apps/web/package.json`, `package-lock.json` | ใหม่ | Next.js 16, React 19, Tailwind 4, TypeScript พร้อมเลขรุ่น |
-| `apps/web/next.config.ts` | ใหม่ | rewrite `/api/*` ไปที่ `API_INTERNAL_URL` |
-| `apps/web/app/layout.tsx`, `globals.css` | ใหม่ | โครงหน้าและ Tailwind |
+| `apps/web/package.json`, `package-lock.json` | ใหม่ | Next.js 16, React 19, Tailwind 4, TypeScript 5 พร้อมเลขรุ่น · script `dev`, `build`, `lint`, `typecheck` |
+| `apps/web/tsconfig.json`, `eslint.config.mjs`, `AGENTS.md` | ใหม่ | ค่าเริ่มต้นจาก `create-next-app` · `AGENTS.md` นี้ Next.js เขียนเอง |
+| `apps/web/next.config.ts` | ใหม่ | rewrite `/api/*` ไปที่ `API_INTERNAL_URL` · ตรวจไฟล์แบบตั้งเวลาเมื่อมี `WATCH_POLL_MS` |
+| `apps/web/app/layout.tsx`, `globals.css` | ใหม่ | โครงหน้าและ Tailwind · ใช้ฟอนต์ของเครื่อง ไม่โหลดฟอนต์จากเน็ต |
 | `apps/web/app/login/page.tsx` | ใหม่ | ฟอร์มล็อกอิน แสดงข้อความเดียวเมื่อผิด |
 | `apps/web/app/page.tsx` | ใหม่ | รายการห้องของฉัน ถ้ายังไม่ล็อกอินพาไปหน้าล็อกอิน · ปุ่มออกจากระบบ |
-| `apps/web/app/rooms/[slug]/page.tsx` | ใหม่ | หน้าห้อง (ยังว่าง บอกว่าแชตมาใน F-05) · ถ้าได้ 403 แสดง "คุณไม่มีสิทธิ์เข้าห้องนี้" |
+| `apps/web/app/rooms/[slug]/page.tsx`, `room-view.tsx` | ใหม่ | หน้าห้อง (ยังว่าง บอกว่าแชตมาใน F-05) · ถ้าได้ 403 แสดง "คุณไม่มีสิทธิ์เข้าห้องนี้" · `page.tsx` ห่อด้วย `<Suspense>` เพราะชื่อห้องรู้ตอนเปิดหน้าเท่านั้น |
 | `apps/web/lib/api.ts` | ใหม่ | ฟังก์ชันเรียก backend ผ่าน `/api` |
-| `apps/web/Dockerfile` | ใหม่ | image ของเว็บ (Node 22) |
-| `deploy/docker-compose.yml` | แก้ | เพิ่ม service `web` ที่ `127.0.0.1:3000` อยู่ใน `net-app` |
-| `tests/test_compose.py` | แก้ | ตรวจ service `web` |
+| `apps/web/Dockerfile`, `.dockerignore` | ใหม่ | image ของเว็บ (Node 22) |
+| `deploy/docker-compose.yml` | แก้ | เพิ่ม service `web` ที่ `127.0.0.1:3000` อยู่ใน `net-app` mount แค่ `apps/web` · volume `web-node-modules` และ `web-next` |
+| `tests/test_compose.py` | แก้ | ตรวจ service `web` และว่าไม่ได้รับ key หรือ `.env` |
 | `.github/workflows/ci.yml` | แก้ | job `lint` รัน eslint และ TypeScript · job `test` รัน `next build` |
 | `.env.example` | แก้ | เพิ่ม `API_INTERNAL_URL` |
-| `apps/web/README.md`, `AGENTS.md` | ใหม่, แก้ | คำสั่งของเว็บ |
+| `.gitignore` | แก้ | ไม่เก็บ `*.tsbuildinfo` และ `next-env.d.ts` ที่ Next.js สร้างเอง |
+| `apps/web/README.md`, `AGENTS.md`, `specs/TECH.md` | ใหม่, แก้ | คำสั่งของเว็บ · AD-9 |
 
 ## 8. Acceptance criteria
 
@@ -117,4 +119,5 @@ PR A ใช้ `Refs #4` ส่วน PR B ใช้ `Closes #4`
 - cookie เป็น `Secure` ถ้าเปิดเว็บผ่าน IP ของเครื่องในวง LAN ด้วย http จะล็อกอินไม่ติด ใน PoC ให้เปิดผ่าน `localhost` เท่านั้น
 - ยังไม่มีการจำกัดจำนวนครั้งที่ล็อกอินผิด ใช้ได้เพราะเปิดแค่ `127.0.0.1` ถ้าจะเปิดให้คนอื่นใช้ต้องเพิ่มก่อน
 - session ที่หมดอายุยังค้างใน DB จนกว่าจะถูกลบตอนผู้ใช้คนนั้นล็อกอินใหม่ ไม่กระทบความปลอดภัยเพราะหมดอายุแล้วใช้ไม่ได้
-- Next.js ใน container บน Windows อาจไม่เห็นไฟล์ที่แก้ทันที ต้องเปิดโหมด polling (`WATCHPACK_POLLING=true`)
+- Docker Desktop บน Windows ไม่ส่งสัญญาณไฟล์เปลี่ยนเข้า container เว็บจึงตรวจไฟล์ทุก 1 วินาที (`WATCH_POLL_MS`) ใช้ CPU เพิ่มเล็กน้อย
+- `node_modules` อยู่ใน volume ถ้าแก้ `package.json` ต้อง build image ใหม่และลบ volume `web-node-modules` (ดู `apps/web/README.md`)

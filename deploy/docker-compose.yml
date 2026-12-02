@@ -244,6 +244,31 @@ services:
       - net-app
 
 
+  # Web app (F-04): http://localhost:3000 เบราว์เซอร์คุยกับ service นี้ตัวเดียว
+  # /api/* ถูกส่งต่อไปที่ api ภายใน Docker (ดู apps/web/next.config.ts)
+  # mount แค่ apps/web (ไม่เห็น .env ที่ root) node_modules และ .next อยู่ใน volume ของ Docker
+  web:
+    build:
+      context: ../apps/web
+    image: hermes-collab-web:local
+    container_name: app-web
+    restart: unless-stopped
+    environment:
+      API_INTERNAL_URL: ${API_INTERNAL_URL:-http://api:8000}
+      WATCH_POLL_MS: "1000"
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - ../apps/web:/app
+      - web-node-modules:/app/node_modules
+      - web-next:/app/.next
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      - net-app
+
+
   # ทางเลือก: Qwen3 8B ผ่าน Ollama เปิดด้วย --profile qwen
   ollama:
     image: ollama/ollama:${OLLAMA_IMAGE_TAG:-latest}
@@ -277,4 +302,6 @@ volumes:
   sandbox-owner-home: {}
   sandbox-owner-keys: {}
   postgres-data: {}
+  web-node-modules: {}
+  web-next: {}
   ollama-models: {}
