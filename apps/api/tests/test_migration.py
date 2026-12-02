@@ -1,4 +1,4 @@
-"""Migrations run on an empty database, roll back, and match app/models.py (F-03, F-04)."""
+"""Migrations run on an empty database, roll back, and match app/models.py (F-03, F-04, F-05)."""
 
 import pytest
 from alembic import command
@@ -19,6 +19,7 @@ TABLES = {
     "approval_log",
     "mcp_token",
     "auth_session",  # F-04
+    "chat_run",  # F-05
 }
 
 
@@ -39,9 +40,11 @@ def test_downgrade_removes_every_table(migrated_url, alembic_cfg):
     assert tables(migrated_url) == set()
 
 
-def test_downgrade_one_step_removes_only_auth_session(migrated_url, alembic_cfg):
+def test_downgrade_one_step_at_a_time(migrated_url, alembic_cfg):
+    command.downgrade(alembic_cfg, "0002")
+    assert tables(migrated_url) == TABLES - {"chat_run"}
     command.downgrade(alembic_cfg, "0001")
-    assert tables(migrated_url) == TABLES - {"auth_session"}
+    assert tables(migrated_url) == TABLES - {"chat_run", "auth_session"}
 
 
 def test_migrations_match_the_models(migrated_url):

@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
+from cryptography.fernet import Fernet
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import OperationalError
@@ -81,37 +82,46 @@ def migrated_url(database_url, alembic_cfg):
 # ---------- F-04: the app with mock data ----------
 
 SEED_PASSWORD = "seed-password-for-tests"
+# one Fernet key per test run: seed encrypts each room's Hermes key with it,
+# and the app under test decrypts with it
+ENCRYPTION_KEY = Fernet.generate_key().decode()
 
 
 @pytest.fixture
 def seeded_url(migrated_url):
     """A migrated database with the mock rooms and users from app.seed."""
-    from cryptography.fernet import Fernet
+    from fake_hermes import hermes_key
     from sqlalchemy.orm import Session
 
     from app.seed import TENANTS, seed
 
     engine = create_engine(migrated_url)
-    hermes = {slug: (f"http://hermes-{slug}:8642", f"test-key-{slug}") for slug, _, _ in TENANTS}
+    hermes = {slug: (f"http://hermes-{slug}:8642", hermes_key(slug)) for slug, _, _ in TENANTS}
     with Session(engine) as session:
-        seed(
-            session,
-            hermes=hermes,
-            encryption_key=Fernet.generate_key().decode(),
-            user_password=SEED_PASSWORD,
-        )
+        seed(session, hermes=hermes, encryption_key=ENCRYPTION_KEY, user_password=SEED_PASSWORD)
     engine.dispose()
     return migrated_url
 
 
 @pytest.fixture
-def client(seeded_url):
+def fake_hermes():
+    """Stands in for every room's Hermes (F-05); see tests/fake_hermes.py."""
+    from fake_hermes import FakeHermes
+
+    return FakeHermes()
+
+
+@pytest.fixture
+def client(seeded_url, fake_hermes):
     """A test browser for the API. https, because the session cookie is Secure."""
     from fastapi.testclient import TestClient
 
     from app.main import create_app
 
-    with TestClient(create_app(seeded_url), base_url="https://testserver") as c:
+    app = create_app(
+        seeded_url, encryption_key=ENCRYPTION_KEY, hermes_transport=fake_hermes.transport()
+    )
+    with TestClient(app, base_url="https://testserver") as c:
         yield c
 
 
@@ -123,3 +133,29 @@ def login(client):
         return client.post("/auth/login", json={"username": username, "password": password})
 
     return _login
+
+
+@pytest.fixture
+def add_user(seeded_url):
+    """add_user("somsri", ["dev"]) adds one more mock person with the seed password (F-05)."""
+    from sqlalchemy import select
+    from sqlalchemy.orm import Session
+
+    from app.models import Membership, Tenant, User
+    from app.security import hash_password
+
+    def _add(username: str, rooms: list[str]) -> None:
+        engine = create_engine(seeded_url)
+        with Session(engine) as db:
+            user = User(
+                username=username, display_name=username, password_hash=hash_password(SEED_PASSWORD)
+            )
+            db.add(user)
+            db.flush()
+            for slug in rooms:
+                tenant_id = db.scalar(select(Tenant.id).where(Tenant.slug == slug))
+                db.add(Membership(user_id=user.id, tenant_id=tenant_id))
+            db.commit()
+        engine.dispose()
+
+    return _add

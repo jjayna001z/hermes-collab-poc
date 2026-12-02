@@ -1,13 +1,14 @@
 # apps/api — backend ของ Hermes Collab
 
-FastAPI ที่ทำหน้าที่ล็อกอินและตรวจสิทธิ์เข้าห้อง (F-04) บนฐานข้อมูลของแอป (F-03)
+FastAPI ที่ทำหน้าที่ล็อกอินและตรวจสิทธิ์เข้าห้อง (F-04) และส่งแชตไปที่ Hermes ของห้อง (F-05) บนฐานข้อมูลของแอป (F-03)
 เบราว์เซอร์คุยกับ backend ตัวนี้ตัวเดียว และไม่เคยเห็น key ของ Hermes
 
 ```
 apps/api/
   app/
     main.py       create_app(): รวม router ทั้งหมด
-    routes/       auth.py (/auth), me.py (/me), tenants.py (/tenants/{tenant})
+    routes/       auth.py (/auth), me.py (/me), tenants.py (/tenants/{tenant}), chat.py (แชตในห้อง)
+    hermes.py     เรียก Hermes ของห้อง: ถอดรหัส key, session, ประวัติ, run และ stream
     deps.py       DB session, หา user จาก cookie (401), ตรวจ membership (403)
     auth.py       ล็อกอิน, สร้าง หา และลบ session
     config.py     อ่านค่าจาก environment หรือ .env ที่ root
@@ -16,7 +17,7 @@ apps/api/
     db.py         การเชื่อมต่อ DB
     seed.py       ข้อมูลจำลอง
   migrations/     Alembic: env.py, template และ versions/
-  tests/          test ที่รันกับ PostgreSQL จริง
+  tests/          test ที่รันกับ PostgreSQL จริง และ Hermes ปลอม (fake_hermes.py)
   alembic.ini
   Dockerfile      image ของ backend (ใช้กับ service api และ api-tools)
   requirements.txt
@@ -73,13 +74,31 @@ DC build api-tools
 | GET | `/auth/me` | ใช่ | ข้อมูล user |
 | GET | `/me/tenants` | ใช่ | ห้องที่สังกัด |
 | GET | `/tenants/{tenant}` | ใช่ + เป็นสมาชิก | ชื่อห้อง · ไม่ใช่สมาชิกหรือไม่มีห้องนี้: 403 |
+| GET, POST | `/tenants/{tenant}/sessions` | ใช่ + เป็นสมาชิก | แชตของฉันในห้องนี้ / เปิดแชตใหม่ |
+| GET | `/tenants/{tenant}/sessions/{id}/messages` | ใช่ + เป็นเจ้าของแชต | ประวัติแชตจาก Hermes |
+| POST | `/tenants/{tenant}/sessions/{id}/messages` | ใช่ + เป็นเจ้าของแชต | body `{"text"}` คืน `{"run_id"}` |
+| GET | `/tenants/{tenant}/runs/{run}/events` | ใช่ + เป็นเจ้าของ run | คำตอบแบบ SSE ทีละส่วน |
 
 หน้า `/docs` แสดง `set-cookie` ไม่ได้ เพราะเบราว์เซอร์ไม่ให้ JavaScript อ่าน header นี้
 ดู cookie ได้ที่ DevTools → Application → Cookies → `http://localhost:8000`
 
+## backend คุยกับ Hermes ยังไง (F-05)
+
+```
+api ──link-dev──▶ hermes-dev:8642     (Authorization: Bearer <HERMES_DEV_KEY ที่ถอดรหัสจาก DB>)
+    ──link-admin─▶ hermes-admin:8642
+    ──link-owner─▶ hermes-owner:8642
+```
+
+- URL และ key ของแต่ละห้องอยู่ในตาราง `tenant` (key เข้ารหัสด้วย Fernet) seed ใส่ให้จาก `HERMES_<ห้อง>_URL` และ `_KEY` ใน `.env`
+- `link-<ห้อง>` มีแค่ backend กับ Hermes ห้องนั้น sandbox ของ agent อยู่คนละวง จึงยิงหา backend ไม่ได้
+- ประวัติแชตอยู่ใน Hermes ของห้อง DB ของแอปเก็บแค่ `chat_session` (แชตไหนของใคร) และ `chat_run` (คำตอบไหนของแชตไหน)
+- แชตหรือ run ของคนอื่นได้ 404 · Hermes ไม่ตอบได้ 502 `Agent is not reachable`
+- ดูว่าแชตไปอยู่ห้องไหน: `python deploy/scripts/count_sessions.py` นับ session ใน Hermes ของแต่ละห้อง
+
 ## เพิ่ม endpoint ของห้อง
 
-endpoint ที่มี `{tenant}` ต้องอยู่ใน `app/routes/tenants.py` เท่านั้น router นั้นตรวจ membership ให้ทุก endpoint
+endpoint ที่มี `{tenant}` ต้องอยู่ใน router ของ `app/routes/tenants.py` หรือ router ที่ไฟล์นั้น include เข้ามา (เช่น `chat.py`) router นั้นตรวจ membership ให้ทุก endpoint
 `tests/test_tenant_access.py` ไล่ทุก route ในแอปที่มี `{tenant}` ถ้าวางไว้ที่อื่นแล้วลืมตรวจสิทธิ์ test จะ fail
 
 ## ข้อมูลจำลอง

@@ -10,7 +10,7 @@ Browser (Next.js)
     │  session cookie
     ▼
 Backend API (FastAPI) ── ตรวจ membership แล้วเลือก container ของห้อง
-    │  Bearer API_SERVER_KEY ของห้อง
+    │  Bearer API_SERVER_KEY ของห้อง · network link-<ห้อง> (F-05)
     ▼
 Hermes container ต่อห้อง (dev / admin / owner)
     │  network และ volume แยกกัน
@@ -48,7 +48,8 @@ Hermes container ต่อห้อง (dev / admin / owner)
 | `tenant` | id, slug, name, hermes_url, hermes_key_encrypted | 1 แถวต่อ 1 container · slug (`dev`, `admin`, `owner`) ใช้ใน URL · key เข้ารหัสด้วย Fernet |
 | `app_user` | id, username, display_name, password_hash, is_admin | ชื่อตาราง `user` ใช้ไม่ได้ใน PostgreSQL · รหัสผ่าน hash ด้วย argon2 |
 | `membership` | user_id, tenant_id | ผู้ใช้อยู่ได้หลายห้อง · ลบ user หรือ tenant แล้วหายตาม |
-| `chat_session` | id, tenant_id, user_id, hermes_session_id, title | ชี้ไปยัง session ใน Hermes |
+| `chat_session` | id, tenant_id, user_id, hermes_session_id, title | ชี้ไปยัง session ใน Hermes · ข้อความจริงอยู่ใน Hermes · title คือข้อความแรก 60 ตัวอักษร |
+| `chat_run` | run_id, chat_session_id, created_at | 1 แถวต่อคำตอบ 1 ครั้ง · ใช้ตรวจว่าคนที่ขอ stream เป็นเจ้าของ run (F-05) |
 | `task_card` | id, from_tenant_id, to_tenant_id, title, body, status, created_by_user_id, created_via | การ์ดบนบอร์ดกลาง · status: `new`, `in_progress`, `done` · created_via: `web` หรือ `agent` · from ≠ to |
 | `task_comment` | id, card_id, tenant_id, author, body | การตอบกลับบนการ์ด |
 | `approval_log` | id, tenant_id, user_id, run_id, request_id, choice, at | choice: `once`, `session`, `always`, `deny` |
@@ -61,6 +62,7 @@ Hermes container ต่อห้อง (dev / admin / owner)
 
 ทุก endpoint ที่มี `{tenant}` ต้องอยู่ใน router `/tenants/{tenant}` ใน `apps/api/app/routes/tenants.py` ซึ่งตรวจ membership ให้ทั้ง router
 ยังไม่ล็อกอินได้ 401 · ไม่ได้สังกัดห้องนั้นหรือห้องไม่มีอยู่ได้ 403 (F-04)
+แชตและ run ของคนอื่นในห้องเดียวกันได้ 404 เหมือนไม่มีอยู่ (F-05)
 
 | Method | Path | หน้าที่ | เรียก Hermes |
 | --- | --- | --- | --- |
@@ -70,6 +72,7 @@ Hermes container ต่อห้อง (dev / admin / owner)
 | GET | `/tenants/{tenant}` | ชื่อห้อง (ไม่มี url หรือ key ของ Hermes) | — |
 | GET | `/me/tenants` | ห้องที่ฉันเข้าได้ | — |
 | GET, POST | `/tenants/{tenant}/sessions` | รายการแชต / เปิดแชตใหม่ | `/api/sessions` |
+| GET | `/tenants/{tenant}/sessions/{id}/messages` | ประวัติแชต (เฉพาะข้อความของ user และ assistant) | `/api/sessions/{id}/messages` |
 | POST | `/tenants/{tenant}/sessions/{id}/messages` | ส่งข้อความ คืน run_id | `POST /v1/runs` |
 | GET | `/tenants/{tenant}/runs/{run}/events` | stream คำตอบ (SSE) | `/v1/runs/{run_id}/events` |
 | POST | `/tenants/{tenant}/runs/{run}/approval` | อนุมัติหรือปฏิเสธ และบันทึก approval_log | `/v1/runs/{run_id}/approval` |
@@ -122,3 +125,4 @@ Hermes container ต่อห้อง (dev / admin / owner)
 | AD-7 | ฐานข้อมูลใช้ SQLAlchemy 2.1 + Alembic + psycopg 3 · รหัสผ่าน argon2 · `hermes_key` Fernet · `mcp_token` SHA-256 | backend ต้องถอดรหัส `hermes_key` เพื่อเรียก Hermes ส่วนรหัสผ่านและ token แค่ต้องเทียบ จึงเก็บแบบย้อนกลับไม่ได้ (F-03) |
 | AD-8 | session เก็บใน DB เป็น SHA-256 ของ token ใน cookie `HttpOnly`, `Secure`, `SameSite=Lax` · endpoint ที่มี `{tenant}` อยู่ใน router เดียวที่ตรวจ membership และมี test ไล่ทุก route · admin ไม่ได้สิทธิ์เข้าห้องอัตโนมัติ | ออกจากระบบแล้ว cookie ใช้ต่อไม่ได้จริง · DB หลุดก็เอา hash ไปใช้แทน cookie ไม่ได้ · endpoint ใหม่ลืมตรวจสิทธิ์ไม่ได้ (F-04) |
 | AD-9 | เว็บ (Next.js) ส่งต่อ `/api/*` ไปที่ backend เอง เบราว์เซอร์เห็นแค่ `localhost:3000` · container `web` ไม่ได้รับ `.env` และไม่มี key ใด ๆ · หน้าเว็บเป็น Client Component ที่ถาม backend ตอนเปิดหน้า | cookie อยู่ origin เดียวกับหน้าเว็บโดยไม่ต้องเปิด CORS · ถึงเว็บจะมีช่องโหว่ ก็ไม่มี key ให้ขโมย · สิทธิ์ตัดสินที่ backend ที่เดียว (F-04) |
+| AD-10 | backend เรียก Hermes ผ่าน network `link-<ห้อง>` ที่มีแค่ Hermes ห้องนั้นกับ backend · ประวัติแชตอยู่ใน Hermes ส่วน DB ของแอปเก็บแค่ว่าแชตและ run เป็นของใคร · SSE ส่งต่อทีละ event ด้วย `httpx2` | ถ้า backend อยู่ใน `net-<ห้อง>` sandbox ของ agent จะยิงหา backend ได้ · คนในห้องเดียวกันใช้ key เดียวกัน Hermes จึงแยกคนไม่ได้ backend ต้องแยกเอง · ไม่เก็บข้อความซ้ำ 2 ที่ (F-05) |
