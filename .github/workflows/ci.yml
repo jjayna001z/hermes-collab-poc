@@ -21,6 +21,19 @@ jobs:
       - run: python -m ruff check .
       - run: python -m ruff format --check .
 
+      # web app (F-04): eslint and TypeScript
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: apps/web
+      - run: npm run lint
+        working-directory: apps/web
+      - run: npm run typecheck
+        working-directory: apps/web
+
   test:
     runs-on: ubuntu-latest
     # throw-away PostgreSQL for apps/api tests (F-03); each test creates and drops its own database
@@ -47,6 +60,17 @@ jobs:
           python-version: "3.12"
       - run: python -m pip install -r requirements-dev.txt
       - run: python -m pytest
+
+      # web app (F-04): a production build catches errors that only show up when pages render
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: apps/web
+      - run: npm run build
+        working-directory: apps/web
 
   secret-scan:
     runs-on: ubuntu-latest

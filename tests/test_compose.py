@@ -257,6 +257,37 @@ def test_api_database_url_comes_from_env(compose):
     )
 
 
+def test_web_is_private_to_the_app(compose):
+    web = compose["services"]["web"]
+    assert "profiles" not in web  # started by `up`
+    assert web["ports"] == ["127.0.0.1:3000:3000"]
+    assert web["networks"] == ["net-app"]
+    assert web["depends_on"] == {"api": {"condition": "service_healthy"}}
+
+
+def test_web_sends_api_calls_to_the_backend(compose):
+    env = compose["services"]["web"]["environment"]
+    assert env["API_INTERNAL_URL"] == "${API_INTERNAL_URL:-http://api:8000}"
+
+
+def test_web_never_gets_hermes_keys_or_app_secrets(compose):
+    # the browser must never hold a Hermes key (AGENTS.md), so the web container gets none either
+    web = compose["services"]["web"]
+    assert "env_file" not in web
+    env = " ".join(f"{k}={v}" for k, v in web["environment"].items())
+    for word in ("HERMES_", "_KEY", "PASSWORD", "TOKEN", "DATABASE_URL"):
+        assert word not in env
+    # only apps/web is mounted, never the repo root that holds .env
+    assert "../apps/web:/app" in web["volumes"]
+    assert not any(v.startswith("..:") for v in web["volumes"])
+
+
+def test_web_keeps_node_modules_in_a_volume(compose):
+    volumes = compose["services"]["web"]["volumes"]
+    assert "web-node-modules:/app/node_modules" in volumes
+    assert "web-node-modules" in compose["volumes"]
+
+
 # --- init_tenants.py ---------------------------------------------------------
 
 
