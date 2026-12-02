@@ -71,7 +71,7 @@ PR A ใช้ `Refs #4` ส่วน PR B ใช้ `Closes #4`
 | `apps/api/app/routes/auth.py` | ใหม่ | `/auth/login`, `/auth/logout`, `/auth/me` |
 | `apps/api/app/routes/me.py` | ใหม่ | `/me/tenants` |
 | `apps/api/app/routes/tenants.py` | ใหม่ | router `/tenants/{tenant}` ที่ผูกตัวตรวจ membership ไว้ทั้ง router |
-| `apps/api/app/main.py` | ใหม่ | `create_app()` รวม router ทั้งหมด และ `app` ที่ uvicorn ใช้ |
+| `apps/api/app/main.py` | ใหม่ | `create_app()` รวม router ทั้งหมด · uvicorn เรียกผ่าน `--factory` จึง import ได้โดยไม่ต้องมี DB |
 | `apps/api/tests/conftest.py` | แก้ | fixture `client` ที่ต่อ DB ทดสอบที่ migrate และ seed แล้ว |
 | `apps/api/tests/test_migration.py` | แก้ | เพิ่ม `auth_session` ในรายการตาราง และ test ถอย 0002 ทีละขั้น |
 | `apps/api/tests/test_auth.py` | ใหม่ | ล็อกอินถูกและผิด, cookie, ออกจากระบบ, session หมดอายุ |

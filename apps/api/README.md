@@ -1,26 +1,35 @@
 # apps/api — backend ของ Hermes Collab
 
-ตอนนี้ (F-03) มีแค่ฐานข้อมูล: ตาราง, migration, การเข้ารหัส และข้อมูลจำลอง ตัว FastAPI จะมาใน F-04
+FastAPI ที่ทำหน้าที่ล็อกอินและตรวจสิทธิ์เข้าห้อง (F-04) บนฐานข้อมูลของแอป (F-03)
+เบราว์เซอร์คุยกับ backend ตัวนี้ตัวเดียว และไม่เคยเห็น key ของ Hermes
 
 ```
 apps/api/
   app/
+    main.py       create_app(): รวม router ทั้งหมด
+    routes/       auth.py (/auth), me.py (/me), tenants.py (/tenants/{tenant})
+    deps.py       DB session, หา user จาก cookie (401), ตรวจ membership (403)
+    auth.py       ล็อกอิน, สร้าง หา และลบ session
     config.py     อ่านค่าจาก environment หรือ .env ที่ root
-    security.py   hash รหัสผ่าน, เข้ารหัส hermes_key, hash mcp_token
-    models.py     ตารางทั้ง 8 ตาราง
+    security.py   hash รหัสผ่าน, เข้ารหัส hermes_key, hash token
+    models.py     ตารางทั้งหมด
     db.py         การเชื่อมต่อ DB
     seed.py       ข้อมูลจำลอง
   migrations/     Alembic: env.py, template และ versions/
   tests/          test ที่รันกับ PostgreSQL จริง
   alembic.ini
-  Dockerfile      image ของ backend (ใช้กับ service api-tools)
+  Dockerfile      image ของ backend (ใช้กับ service api และ api-tools)
   requirements.txt
 ```
 
 ## รันที่ไหน
 
-ทุกคำสั่งของ backend รันใน container `api-tools` (Linux) ไม่ได้รันบน Windows โดยตรง
+ทุกคำสั่งของ backend รันใน container (Linux) ไม่ได้รันบน Windows โดยตรง
 เพราะ Smart App Control ของ Windows บล็อก DLL ของ SQLAlchemy และ library อื่น
+
+- `api` คือ backend ที่เปิดค้างไว้ที่ `127.0.0.1:8000` เปิดพร้อม `DC up -d`
+- `api-tools` ใช้รันคำสั่งครั้งเดียว เช่น migration, seed และ test แล้วปิดไป
+
 container mount repo ไว้ที่ `/repo` แก้โค้ดใน VS Code แล้วรันได้เลย ไม่ต้อง build ใหม่
 build ใหม่เฉพาะตอนแก้ `requirements.txt` หรือ `Dockerfile`
 
@@ -46,7 +55,32 @@ DC build api-tools
 | ย้อนกลับทั้งหมด (ลบทุกตาราง) | `DC run --rm api-tools python -m alembic -c apps/api/alembic.ini downgrade base` |
 | ใส่ข้อมูลจำลอง | `DC run --rm -w /repo/apps/api api-tools python -m app.seed` |
 | test ทั้งหมด | `DC run --rm api-tools python -m pytest` |
+| เปิด backend (migrate ให้ล่าสุดก่อนเปิดเอง) | `DC up -d api` |
+| ดู log ของ backend | `docker logs -f app-api` |
+| ปิด backend | `DC stop api` |
 | ดูตารางใน DB | `docker exec -it app-db psql -U hermes -d hermes_collab -c "\dt"` |
+
+## ลองใช้ API
+
+เปิด http://localhost:8000/docs แล้วกดที่ endpoint → **Try it out** → **Execute**
+เบราว์เซอร์จะเก็บ cookie หลังล็อกอินและส่งไปกับคำขอถัดไปเอง
+
+| Method | Path | ต้องล็อกอิน | ผลลัพธ์ |
+| --- | --- | --- | --- |
+| GET | `/health` | ไม่ | `{"status":"ok"}` |
+| POST | `/auth/login` | ไม่ | 200 ข้อมูล user พร้อม cookie `hc_session` · ผิด: 401 |
+| POST | `/auth/logout` | ไม่บังคับ | 204 |
+| GET | `/auth/me` | ใช่ | ข้อมูล user |
+| GET | `/me/tenants` | ใช่ | ห้องที่สังกัด |
+| GET | `/tenants/{tenant}` | ใช่ + เป็นสมาชิก | ชื่อห้อง · ไม่ใช่สมาชิกหรือไม่มีห้องนี้: 403 |
+
+หน้า `/docs` แสดง `set-cookie` ไม่ได้ เพราะเบราว์เซอร์ไม่ให้ JavaScript อ่าน header นี้
+ดู cookie ได้ที่ DevTools → Application → Cookies → `http://localhost:8000`
+
+## เพิ่ม endpoint ของห้อง
+
+endpoint ที่มี `{tenant}` ต้องอยู่ใน `app/routes/tenants.py` เท่านั้น router นั้นตรวจ membership ให้ทุก endpoint
+`tests/test_tenant_access.py` ไล่ทุก route ในแอปที่มี `{tenant}` ถ้าวางไว้ที่อื่นแล้วลืมตรวจสิทธิ์ test จะ fail
 
 ## ข้อมูลจำลอง
 
@@ -67,6 +101,7 @@ DC build api-tools
 | รหัสผ่านผู้ใช้ | argon2 | ไม่ได้ |
 | `hermes_key` ของห้อง | Fernet ด้วย `APP_ENCRYPTION_KEY` | ได้ ถ้ามี key |
 | `mcp_token` | SHA-256 | ไม่ได้ |
+| token ใน cookie `hc_session` | SHA-256 (ตาราง `auth_session`) | ไม่ได้ |
 
 ถ้า `APP_ENCRYPTION_KEY` หาย ให้ลบบรรทัดนั้นใน `.env` แล้วรัน init เพื่อสุ่มใหม่ จากนั้นรัน seed อีกรอบ
 
