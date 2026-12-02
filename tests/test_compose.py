@@ -220,6 +220,20 @@ def test_tenants_cannot_reach_db(compose):
             assert not db_networks & set(box["networks"])
 
 
+def test_api_tools_only_reach_the_app_network(compose):
+    tools = compose["services"]["api-tools"]
+    assert tools["profiles"] == ["tools"]  # not started by `up`
+    assert tools["networks"] == ["net-app"]
+    assert "ports" not in tools
+    assert tools["depends_on"] == {"db": {"condition": "service_healthy"}}
+
+
+def test_api_tools_database_url_comes_from_env(compose):
+    url = compose["services"]["api-tools"]["environment"]["DATABASE_URL"]
+    assert url.startswith("postgresql+psycopg://")
+    assert "${POSTGRES_PASSWORD" in url and "@db:5432/" in url
+
+
 # --- init_tenants.py ---------------------------------------------------------
 
 

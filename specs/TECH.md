@@ -45,14 +45,16 @@ Hermes container ต่อห้อง (dev / admin / owner)
 
 | Entity | Field หลัก | หมายเหตุ |
 | --- | --- | --- |
-| `tenant` | id, name, hermes_url, hermes_key (เข้ารหัส) | 1 แถวต่อ 1 container |
-| `user` | id, username, password_hash, is_admin | |
-| `membership` | user_id, tenant_id | ผู้ใช้อยู่ได้หลายห้อง |
+| `tenant` | id, slug, name, hermes_url, hermes_key_encrypted | 1 แถวต่อ 1 container · slug (`dev`, `admin`, `owner`) ใช้ใน URL · key เข้ารหัสด้วย Fernet |
+| `app_user` | id, username, display_name, password_hash, is_admin | ชื่อตาราง `user` ใช้ไม่ได้ใน PostgreSQL · รหัสผ่าน hash ด้วย argon2 |
+| `membership` | user_id, tenant_id | ผู้ใช้อยู่ได้หลายห้อง · ลบ user หรือ tenant แล้วหายตาม |
 | `chat_session` | id, tenant_id, user_id, hermes_session_id, title | ชี้ไปยัง session ใน Hermes |
-| `task_card` | id, from_tenant_id, to_tenant_id, title, body, status, created_by | การ์ดบนบอร์ดกลาง |
+| `task_card` | id, from_tenant_id, to_tenant_id, title, body, status, created_by_user_id, created_via | การ์ดบนบอร์ดกลาง · status: `new`, `in_progress`, `done` · created_via: `web` หรือ `agent` · from ≠ to |
 | `task_comment` | id, card_id, tenant_id, author, body | การตอบกลับบนการ์ด |
-| `approval_log` | id, tenant_id, user_id, run_id, request_id, choice, at | บันทึกการอนุมัติ |
-| `mcp_token` | tenant_id, token_hash | token ที่ agent ใช้เรียก MCP ของบอร์ด |
+| `approval_log` | id, tenant_id, user_id, run_id, request_id, choice, at | choice: `once`, `session`, `always`, `deny` |
+| `mcp_token` | id, tenant_id, token_hash, revoked_at | เก็บแค่ SHA-256 ของ token |
+
+โค้ดอยู่ที่ `apps/api/app/models.py` และ migration อยู่ที่ `apps/api/migrations/versions/`
 
 ## 4. API ของ backend
 
@@ -112,3 +114,4 @@ Hermes container ต่อห้อง (dev / admin / owner)
 | AD-4 | เลือกโมเดลผ่าน config ต่อห้อง | สลับระหว่าง Claude กับ Qwen ได้โดยไม่แก้โค้ด |
 | AD-5 | terminal backend เป็น `ssh` ไปที่ sandbox ของห้อง ไม่ใช้ `local` หรือ `docker` | `local` ให้ agent อ่าน `.env` และ credential ได้ ส่วน `docker` ต้อง mount `docker.sock` และข้ามการขออนุมัติคำสั่งเสี่ยง (F-13) |
 | AD-6 | เชื่อม Claude ด้วย setup-token ใน `.env` ของห้อง ไม่ mount `.credentials.json` ของ Claude Code | Hermes หาไฟล์ไม่เจอเพราะ `HOME` ใน container ต่างกัน และถ้าเจอ จะต่ออายุ refresh token ที่ใช้ได้ครั้งเดียวแต่เขียนกลับไม่ได้ จน Claude Code บนเครื่องหลุด login (F-13) |
+| AD-7 | ฐานข้อมูลใช้ SQLAlchemy 2.1 + Alembic + psycopg 3 · รหัสผ่าน argon2 · `hermes_key` Fernet · `mcp_token` SHA-256 | backend ต้องถอดรหัส `hermes_key` เพื่อเรียก Hermes ส่วนรหัสผ่านและ token แค่ต้องเทียบ จึงเก็บแบบย้อนกลับไม่ได้ (F-03) |
