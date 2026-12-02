@@ -186,6 +186,27 @@ services:
       - net-app
 
 
+    # เครื่องมือของ backend: migration, seed และ test ใน Linux (F-03)
+  # ใช้ผ่าน docker compose run --rm api-tools <คำสั่ง> ไม่เปิดตอน up
+  api-tools:
+    build:
+      context: ..
+      dockerfile: apps/api/Dockerfile
+    image: hermes-collab-api:local
+    profiles:
+      - tools
+    working_dir: /repo
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-hermes}:${POSTGRES_PASSWORD:?run init_tenants.py first}@db:5432/${POSTGRES_DB:-hermes_collab}
+    volumes:
+      - ..:/repo
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - net-app
+
+
   # ทางเลือก: Qwen3 8B ผ่าน Ollama เปิดด้วย --profile qwen
   ollama:
     image: ollama/ollama:${OLLAMA_IMAGE_TAG:-latest}

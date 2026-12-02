@@ -43,7 +43,14 @@
 | ติดตั้งเครื่องมือ dev | `python -m pip install -r requirements-dev.txt` |
 | lint | `python -m ruff check .` |
 | format | `python -m ruff format .` |
-| test ทั้งหมด | `python -m pytest` |
+| test ทั้งหมด | `python -m pytest` (บน Linux หรือใน CI) |
+| test บน Windows | `python -m pytest tests` และ `DC run --rm api-tools python -m pytest` |
+| เปิดฐานข้อมูล | `DC up -d db` |
+| migration ให้ล่าสุด | `DC run --rm api-tools python -m alembic -c apps/api/alembic.ini upgrade head` |
+| ข้อมูลจำลอง | `DC run --rm -w /repo/apps/api api-tools python -m app.seed` |
+
+`DC` คือ `docker compose --env-file .env -f deploy/docker-compose.yml` ส่วน `api-tools` คือ container ของ backend
+บน Windows ห้ามรันโค้ดใน `apps/api` ตรง ๆ เพราะ Smart App Control บล็อก DLL ของ library (ดู `apps/api/README.md`)
 
 เมื่อเพิ่ม `apps/web` ให้เพิ่มคำสั่ง lint และ test ของ Node ลงตารางนี้และใน CI ด้วย
 
@@ -54,6 +61,7 @@
 - [ ] ไม่มี secret ใน diff
 - [ ] ถ้าเปลี่ยน API, data model หรือการตัดสินใจ ให้แก้ `specs/TECH.md` ใน PR เดียวกัน
 - [ ] ถ้าเพิ่มตัวแปร environment ให้เพิ่มใน `.env.example` ด้วย
+- [ ] ถ้าแก้ `apps/api/app/models.py` ต้องมีไฟล์ migration ใหม่ใน PR เดียวกัน
 
 ## 6. ข้อห้าม
 
