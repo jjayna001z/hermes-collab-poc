@@ -1,8 +1,8 @@
-"""chat run
+"""Chat runs: which agent answer belongs to which chat (F-05).
 
 Revision ID: 0003
 Revises: 0002
-Create Date: 2026-12-02 08:23:47.554535
+Create Date: 2026-12-02
 """
 
 from collections.abc import Sequence
