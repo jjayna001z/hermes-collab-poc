@@ -32,7 +32,6 @@ PR A ใช้ `Refs #3` ส่วน PR B ใช้ `Closes #3`
 | รหัสห้อง | เพิ่มคอลัมน์ `tenant.slug` (`dev`, `admin`, `owner`) | ใช้ใน URL ของ API (`/tenants/{tenant}/...`) และตรงกับชื่อ container |
 | สถานะการ์ด | `new`, `in_progress`, `done` | ตาม US-5 ใน `specs/PRODUCT.md` |
 | รหัสผ่านของ user จำลอง | ใช้ `SEED_USER_PASSWORD` ใน `.env` ร่วมกันทุกคน | seed ไม่ต้องพิมพ์รหัสผ่านออกหน้าจอ |
-| รัน migration และ seed จากไหน | จากเครื่องคุณ ต่อ PostgreSQL ที่ `127.0.0.1:5432` | container ของ backend จะมาใน F-04 ตอนนั้นค่อยตั้ง `DATABASE_URL` ของ container แยก |
 | รัน migration, seed และ test จากไหน | ใน container `api-tools` (Linux) ผ่าน `docker compose run` | Windows (Smart App Control) บล็อก DLL ของ SQLAlchemy ตอนรันบนเครื่อง และ library อื่นก็มี DLL แบบเดียวกัน · image เดียวกันจะใช้เป็น backend ใน F-04 |
 
 ## 4. ตาราง
@@ -103,6 +102,5 @@ PR A ใช้ `Refs #3` ส่วน PR B ใช้ `Closes #3`
 - ถ้าเครื่องคุณมีโปรแกรมอื่นใช้ port 5432 อยู่ `db` จะเปิดไม่ขึ้น ต้องเปลี่ยน port ใน compose และ `DATABASE_URL`
 - PostgreSQL อ่าน `POSTGRES_PASSWORD` แค่ตอนสร้าง volume ครั้งแรก ถ้าเปลี่ยนรหัสภายหลังต้องลบ volume `postgres-data`
 - ถ้า `APP_ENCRYPTION_KEY` หาย จะถอดรหัส `hermes_key` ใน DB ไม่ได้ ต้องรัน seed ใหม่
-- test ที่ต่อ DB บนเครื่องคุณต้องเปิด `db` ไว้ก่อน ถ้าไม่ได้เปิด test จะข้ามพร้อมบอกเหตุผล แต่ใน CI จะไม่ข้ามเด็ดขาด
 - test ของ `apps/api` รันบน Windows โดยตรงไม่ได้ (โดนบล็อกตอน import) ต้องรันใน `api-tools` ส่วน test ใน `tests/` ยังรันบนเครื่องได้
 - test ที่ต่อ DB ต้องเปิด `db` ไว้ก่อน ถ้าไม่ได้เปิด test จะข้ามพร้อมบอกเหตุผล แต่ใน CI จะไม่ข้ามเด็ดขาด
