@@ -1,4 +1,4 @@
-"""Prepare per-tenant Hermes data folders and API keys (F-02).
+"""Prepare per-tenant Hermes data folders, API keys and app secrets (F-02, F-13, F-03).
 
 Run from the repo root:  python deploy/scripts/init_tenants.py
 
@@ -7,6 +7,7 @@ What it does (safe to run again; it never overwrites existing values):
 - generates a random API_SERVER_KEY for each tenant
 - creates the root .env from .env.example if missing, and syncs HERMES_<TENANT>_KEY
 - copies ANTHROPIC_TOKEN from the root .env into every tenant's .env (F-13)
+- fills random app secrets in the root .env and builds DATABASE_URL from them (F-03)
 - creates an SSH key pair per tenant so Hermes can reach its own sandbox (F-13)
 
 It never prints keys.
@@ -14,15 +15,18 @@ It never prints keys.
 
 from __future__ import annotations
 
+import base64
 import re
 import secrets
 import shutil
 import subprocess
 import sys
 from pathlib import Path
+from urllib.parse import quote
 
 TENANTS = ("dev", "admin", "owner")
 PLACEHOLDER = "change-me"
+APP_SECRETS = ("POSTGRES_PASSWORD", "APP_SECRET_KEY", "APP_ENCRYPTION_KEY", "SEED_USER_PASSWORD")
 
 
 def read_env(path: Path) -> dict[str, str]:
@@ -101,6 +105,29 @@ def ensure_ssh_key(data: Path, tenant: str) -> Path:
     return private
 
 
+def new_secret(name: str) -> str:
+    if name == "APP_ENCRYPTION_KEY":
+        # a Fernet key is 32 random bytes written as url-safe base64
+        return base64.urlsafe_b64encode(secrets.token_bytes(32)).decode()
+    return secrets.token_urlsafe(32)
+
+
+def ensure_app_secrets(root_env: Path) -> None:
+    """Replace app secrets that are still placeholders, then rebuild DATABASE_URL to match."""
+    env = read_env(root_env)
+    for name in APP_SECRETS:
+        value = env.get(name, "")
+        if not value or value.startswith(PLACEHOLDER):
+            set_env_value(root_env, name, new_secret(name))
+
+    env = read_env(root_env)
+    user = env.get("POSTGRES_USER") or "hermes"
+    database = env.get("POSTGRES_DB") or "hermes_collab"
+    password = quote(env["POSTGRES_PASSWORD"], safe="")  # a hand-picked password may contain @ or :
+    url = f"postgresql+psycopg://{user}:{password}@127.0.0.1:5432/{database}"
+    set_env_value(root_env, "DATABASE_URL", url)
+
+
 def claude_token(root_env: Path) -> str:
     """ANTHROPIC_TOKEN from the root .env, or "" while it is missing or still a placeholder."""
     token = read_env(root_env).get("ANTHROPIC_TOKEN", "").strip()
@@ -112,6 +139,7 @@ def init(repo_root: Path) -> dict[str, str]:
     root_env = repo_root / ".env"
     if not root_env.exists():
         shutil.copyfile(repo_root / ".env.example", root_env)
+    ensure_app_secrets(root_env)
 
     keys = {tenant: init_tenant(repo_root, tenant) for tenant in TENANTS}
     for tenant, key in keys.items():
@@ -136,6 +164,7 @@ def main() -> int:
     print("Initialised tenants:", ", ".join(TENANTS))
     print("  data folders: deploy/data/<tenant>/ (ignored by Git)")
     print("  root .env:    HERMES_<TENANT>_KEY synced")
+    print("  app secrets:  set; DATABASE_URL matches POSTGRES_PASSWORD")
     print("  SSH keys:     deploy/data/<tenant>/ssh/id_ed25519(.pub)")
     if claude_token(repo_root / ".env"):
         print("  Claude token: copied to every tenant's .env")

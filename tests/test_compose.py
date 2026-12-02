@@ -1,8 +1,9 @@
-"""Static checks for F-02, F-12, F-13: docker-compose.yml, sandbox and tenant init script.
+"""Static checks for F-02, F-12, F-13, F-03: docker-compose.yml, sandbox, app DB and init script.
 
 These run in CI without Docker. The live checks are in deploy/scripts/smoke_test.py.
 """
 
+import base64
 import importlib.util
 import re
 import shutil
@@ -190,6 +191,35 @@ def test_sandbox_sshd_allows_keys_only():
     assert settings["AllowTcpForwarding"] == "no"
 
 
+# --- app database (F-03) -----------------------------------------------------
+
+
+def test_db_service_is_private_to_the_app(compose):
+    db = compose["services"]["db"]
+    assert db["image"].startswith("postgres:")
+    assert db["ports"] == ["127.0.0.1:5432:5432"]
+    assert db["networks"] == ["net-app"]
+    assert db["volumes"] == ["postgres-data:/var/lib/postgresql/data"]
+    assert "postgres-data" in compose["volumes"]
+
+
+def test_db_password_comes_from_env(compose):
+    env = compose["services"]["db"]["environment"]
+    assert env["POSTGRES_PASSWORD"].startswith("${POSTGRES_PASSWORD")
+
+
+def test_db_has_healthcheck(compose):
+    assert "pg_isready" in " ".join(compose["services"]["db"]["healthcheck"]["test"])
+
+
+def test_tenants_cannot_reach_db(compose):
+    # no shared network in either direction: the DB holds every room's data
+    db_networks = set(compose["services"]["db"]["networks"])
+    for t in TENANTS:
+        for box in (hermes(compose, t), sandbox(compose, t)):
+            assert not db_networks & set(box["networks"])
+
+
 # --- init_tenants.py ---------------------------------------------------------
 
 
@@ -281,3 +311,35 @@ def test_init_keeps_existing_ssh_key(repo):
     first = public.read_text(encoding="utf-8")
     mod.init(repo)
     assert public.read_text(encoding="utf-8") == first
+
+
+def test_init_fills_app_secrets(repo):
+    mod = load_init_module()
+    mod.init(repo)
+    env = mod.read_env(repo / ".env")
+    for name in mod.APP_SECRETS:
+        assert env[name] and not env[name].startswith("change-me")
+    assert len(base64.urlsafe_b64decode(env["APP_ENCRYPTION_KEY"])) == 32
+    password = env["POSTGRES_PASSWORD"]
+    assert env["DATABASE_URL"] == (
+        f"postgresql+psycopg://hermes:{password}@127.0.0.1:5432/hermes_collab"
+    )
+
+
+def test_init_keeps_app_secrets(repo):
+    mod = load_init_module()
+    mod.init(repo)
+    first = mod.read_env(repo / ".env")
+    mod.init(repo)
+    second = mod.read_env(repo / ".env")
+    for name in (*mod.APP_SECRETS, "DATABASE_URL"):
+        assert first[name] == second[name]
+
+
+def test_init_respects_a_hand_picked_db_password(repo):
+    mod = load_init_module()
+    mod.set_env_value(repo / ".env", "POSTGRES_PASSWORD", "p@ss:word")
+    mod.init(repo)
+    env = mod.read_env(repo / ".env")
+    assert env["POSTGRES_PASSWORD"] == "p@ss:word"
+    assert "hermes:p%40ss%3Aword@127.0.0.1" in env["DATABASE_URL"]
